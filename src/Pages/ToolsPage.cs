@@ -1,0 +1,404 @@
+namespace LaptopTester;
+
+/// <summary>Prozor koji pokreće komandu i prikazuje izlaz uživo (OEM kodna stranica).</summary>
+class CommandRunnerForm : Form
+{
+    readonly TextBox _out = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = Theme.Mono, BackColor = Color.FromArgb(20, 24, 32), ForeColor = Color.FromArgb(220, 225, 235), BorderStyle = BorderStyle.None };
+    readonly Label _state = Ui.Lbl("Pokrećem…", Theme.Bold);
+    readonly UiButton _stop, _close;
+    Process _p;
+
+    public CommandRunnerForm(string title, string file, string args)
+    {
+        Text = title;
+        Font = Theme.Base;
+        StartPosition = FormStartPosition.CenterParent;
+        Size = new Size(Theme.S(900), Theme.S(560));
+        ShowInTaskbar = false;
+        var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(48); bar.Padding = new Padding(Theme.S(6));
+        _close = new UiButton("Zatvori", BtnKind.Secondary, Close);
+        _stop = new UiButton("Prekini", BtnKind.Danger, () => { try { if (_p != null && !_p.HasExited) _p.Kill(); } catch { } });
+        bar.Controls.Add(_close); bar.Controls.Add(_stop);
+        bar.Controls.Add(new UiButton("Kopiraj izlaz", BtnKind.Ghost, () => App.Copy(_out.Text)));
+        var head = new Panel { BackColor = Color.White, Padding = new Padding(Theme.S(10)) };
+        _state.Location = new Point(Theme.S(12), Theme.S(10));
+        var cmd = Ui.Lbl("> " + file + " " + args, Theme.Small, Theme.Muted);
+        cmd.Location = new Point(Theme.S(12), Theme.S(34));
+        head.Controls.Add(_state); head.Controls.Add(cmd);
+        Ui.AddFill(this, _out);
+        Ui.AddTop(this, head, Theme.S(58));
+        Ui.AddBottom(this, bar);
+        Shown += (s, e) => Start(file, args);
+        FormClosing += (s, e) =>
+        {
+            if (_p != null && !_p.HasExited)
+            {
+                if (MessageBox.Show(this, "Komanda još radi. Prekinuti je?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { e.Cancel = true; return; }
+                try { _p.Kill(); } catch { }
+            }
+        };
+    }
+
+    void Append(string s)
+    {
+        if (IsDisposed || s == null) return;
+        if (InvokeRequired) { try { BeginInvoke((Action)(() => Append(s))); } catch { } return; }
+        _out.AppendText(s.Replace("\r", "") .Replace("\n", Environment.NewLine) + Environment.NewLine);
+    }
+
+    void Start(string file, string args)
+    {
+        try
+        {
+            var enc = Shell.OemEncoding();
+            _p = new Process
+            {
+                StartInfo = new ProcessStartInfo(file, args)
+                {
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = enc, StandardErrorEncoding = enc
+                },
+                EnableRaisingEvents = true
+            };
+            _p.OutputDataReceived += (s, e) => Append(e.Data);
+            _p.ErrorDataReceived += (s, e) => Append(e.Data);
+            _p.Exited += (s, e) =>
+            {
+                int code = -1; try { code = _p.ExitCode; } catch { }
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        _state.Text = code == 0 ? "✔ Završeno uspješno" : $"Završeno (kod {code})";
+                        _state.ForeColor = code == 0 ? Theme.Ok : Theme.Warn;
+                        _stop.Enabled = false;
+                    }));
+                }
+                catch { }
+            };
+            _p.Start();
+            _p.BeginOutputReadLine(); _p.BeginErrorReadLine();
+            _state.Text = "Radi… (ne zatvarajte prozor)";
+        }
+        catch (Exception ex)
+        {
+            _state.Text = "Greška: " + ex.Message; _state.ForeColor = Theme.Fail;
+            _stop.Enabled = false;
+        }
+    }
+
+    public static void Run(string title, string file, string args)
+    {
+        using var f = new CommandRunnerForm(title, file, args);
+        f.ShowDialog(App.Main);
+    }
+}
+
+class ToolsPage : Page
+{
+    readonly FlowLayoutPanel _flow = new() { AutoScroll = true, WrapContents = true, BackColor = Theme.Bg };
+
+    public ToolsPage()
+    {
+        Subtitle = "Brzi pristup Windows alatima, drajverima i pripremi laptopa za prodaju";
+        Ui.AddFill(this, _flow);
+
+        Group("Windows alati", "sistemski alati za dijagnostiku", new (string, Action)[]
+        {
+            ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")),
+            ("Upravljanje diskovima", () => App.Launch("diskmgmt.msc")),
+            ("Informacije o sistemu", () => App.Launch("msinfo32.exe")),
+            ("DirectX dijagnostika", () => App.Launch("dxdiag.exe")),
+            ("Task Manager", () => App.Launch("taskmgr.exe")),
+            ("Preglednik događaja", () => App.Launch("eventvwr.msc")),
+            ("Monitor pouzdanosti", () => App.Launch("perfmon.exe", "/rel")),
+            ("Servisi", () => App.Launch("services.msc")),
+            ("Programi i značajke", () => App.Launch("appwiz.cpl")),
+            ("Kontrolna ploča", () => App.Launch("control.exe")),
+            ("Komandna linija (admin)", () => App.Launch("cmd.exe", "", true)),
+            ("PowerShell (admin)", () => App.Launch("powershell.exe", "", true)),
+        });
+
+        Group("Windows postavke", "direktni linkovi na postavke", new (string, Action)[]
+        {
+            ("Windows Update", () => App.Launch("ms-settings:windowsupdate")),
+            ("Aktivacija", () => App.Launch("ms-settings:activation")),
+            ("Ekran", () => App.Launch("ms-settings:display")),
+            ("Zvuk (klasično)", () => App.Launch("mmsys.cpl")),
+            ("Bluetooth", () => App.Launch("ms-settings:bluetooth")),
+            ("Opcije napajanja", () => App.Launch("powercfg.cpl")),
+            ("Privatnost: kamera", () => App.Launch("ms-settings:privacy-webcam")),
+            ("Privatnost: mikrofon", () => App.Launch("ms-settings:privacy-microphone")),
+            ("Windows sigurnost", () => App.Launch("windowsdefender:")),
+            ("Datum i vrijeme", () => App.Launch("ms-settings:dateandtime")),
+            ("Jezik i tastatura", () => App.Launch("ms-settings:regionlanguage")),
+            ("Mrežne konekcije", () => App.Launch("ncpa.cpl")),
+        });
+
+        Group("Drajveri (za bulk)", "izvezi drajvere s jednog laptopa na USB, pa ih instaliraj na ostale istog modela", new (string, Action)[]
+        {
+            ("Izvezi drajvere na USB", ExportDrivers),
+            ("Instaliraj drajvere s USB-a", InstallDrivers),
+            ("Otvori folder Drajveri", () => { Directory.CreateDirectory(AppPaths.DriversDir); App.OpenFolder(AppPaths.DriversDir); }),
+            ("Uređaji s problemom", ShowProblemDevices),
+            ("Skeniraj promjene hardvera", () => RunCmd("Skeniranje hardvera", "pnputil.exe", "/scan-devices", true)),
+        });
+
+        Group("Priprema za prodaju", "čišćenje i provjere prije predaje kupcu", new (string, Action)[]
+        {
+            ("Očisti TEMP fajlove", CleanTemp),
+            ("Isprazni koš za smeće", EmptyBin),
+            ("Čišćenje diska (cleanmgr)", () => App.Launch("cleanmgr.exe")),
+            ("Provjera sistemskih fajlova (SFC)", () => App.Launch("cmd.exe", "/k sfc /scannow", true)),
+            ("DISM popravak slike", () => App.Launch("cmd.exe", "/k DISM /Online /Cleanup-Image /RestoreHealth", true)),
+            ("Provjera memorije (restart)", () => App.Launch("mdsched.exe")),
+            ("Resetuj ovaj PC", () => App.Launch("systemreset.exe", "", true)),
+            ("Sysprep → OOBE i ugasi", Sysprep),
+        });
+
+        Group("Pokretanje / BIOS", "restart direktno u BIOS/UEFI ili napredno pokretanje", new (string, Action)[]
+        {
+            ("Restart u BIOS/UEFI", () => Restart("/r /fw /t 0", "Laptop će se odmah restartovati u BIOS/UEFI postavke.")),
+            ("Napredno pokretanje", () => Restart("/r /o /t 0", "Laptop će se odmah restartovati u napredne opcije pokretanja (WinRE).")),
+            ("Ugasi laptop", () => Restart("/s /t 0", "Laptop će se odmah ugasiti.")),
+            ("Restart", () => Restart("/r /t 0", "Laptop će se odmah restartovati.")),
+        });
+
+        Group("Program", "izvještaji, dnevnik i postavke", new (string, Action)[]
+        {
+            ("Otvori folder izvještaja", () => { Directory.CreateDirectory(AppPaths.ReportsDir); App.OpenFolder(AppPaths.ReportsDir); }),
+            ("Otvori inventar.csv", OpenInventory),
+            ("Izvještaj baterije (powercfg)", BatteryPage.GenerateReport),
+            ("Dnevnik grešaka", ShowLog),
+            ("Postavke programa", ShowSettings),
+            ("O programu", About),
+        });
+    }
+
+    void Group(string title, string sub, (string text, Action act)[] items)
+    {
+        var c = new Card(title, sub) { Width = Theme.S(500) };
+        var f = Ui.Flow(true); f.Dock = DockStyle.Fill;
+        foreach (var (text, act) in items)
+        {
+            var b = new UiButton(text, BtnKind.Secondary, () =>
+            {
+                try { act(); } catch (Exception ex) { Log.Write("Alat '" + text + "': " + ex); App.Main.Toast("Greška: " + ex.Message); }
+            })
+            { AutoSize = false, Size = new Size(Theme.S(228), Theme.S(36)), TextAlign = ContentAlignment.MiddleLeft };
+            f.Controls.Add(b);
+        }
+        int rows = (items.Length + 1) / 2;
+        c.Height = Theme.S(46) + Theme.S(22) + rows * Theme.S(42) + Theme.S(4);
+        Ui.AddFill(c, f);
+        c.Margin = new Padding(0, 0, Theme.S(14), Theme.S(14));
+        _flow.Controls.Add(c);
+    }
+
+    static void RunCmd(string title, string file, string args, bool needAdmin)
+    {
+        if (needAdmin && !App.IsAdmin)
+        {
+            if (MessageBox.Show(App.Main, "Ova operacija zahtijeva administratorska prava.\n\nPokrenuti program ponovo kao administrator?", title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                App.RestartAsAdmin();
+            return;
+        }
+        CommandRunnerForm.Run(title, file, args);
+    }
+
+    static string ModelFolderName()
+    {
+        var hw = App.Hw;
+        if (hw == null) return "Nepoznat_model";
+        string code = hw.Get("ProductCode");
+        if (code.Length > 4 && HwInfo.ShortMfg(hw.Get("Manufacturer")) == "Lenovo") code = code.Substring(0, 4); // MTM prva 4 znaka = isti model
+        return AppPaths.Safe((hw.DisplayName + (code.Length > 0 ? "_" + code : "")).Replace(' ', '_'), 70);
+    }
+
+    void ExportDrivers()
+    {
+        string dir = Path.Combine(AppPaths.DriversDir, ModelFolderName());
+        if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any())
+        {
+            if (MessageBox.Show(App.Main, $"Folder već postoji:\n{dir}\n\nPrepisati/dopuniti drajvere u njemu?", "Izvoz drajvera", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        }
+        else if (MessageBox.Show(App.Main, $"Svi instalirani (third-party) drajveri biće izvezeni u:\n{dir}\n\nOvo može potrajati nekoliko minuta i zauzeti 0,5–3 GB. Nastaviti?", "Izvoz drajvera", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        try { Directory.CreateDirectory(dir); } catch (Exception ex) { MessageBox.Show(App.Main, "Ne mogu kreirati folder: " + ex.Message); return; }
+        RunCmd("Izvoz drajvera", "pnputil.exe", $"/export-driver * \"{dir}\"", true);
+    }
+
+    void InstallDrivers()
+    {
+        Directory.CreateDirectory(AppPaths.DriversDir);
+        string suggested = Path.Combine(AppPaths.DriversDir, ModelFolderName());
+        string dir = null;
+        if (Directory.Exists(suggested) && Directory.EnumerateFiles(suggested, "*.inf", SearchOption.AllDirectories).Any())
+        {
+            var r = MessageBox.Show(App.Main, $"Pronađeni drajveri za ovaj model:\n{suggested}\n\nInstalirati ih? (Ne = izaberi drugi folder)", "Instalacija drajvera", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) return;
+            if (r == DialogResult.Yes) dir = suggested;
+        }
+        if (dir == null)
+        {
+            using var fb = new FolderBrowserDialog { Description = "Izaberite folder s drajverima (.inf, pretražuju se i podfolderi)", SelectedPath = AppPaths.DriversDir, ShowNewFolderButton = false };
+            if (fb.ShowDialog(App.Main) != DialogResult.OK) return;
+            dir = fb.SelectedPath;
+        }
+        RunCmd("Instalacija drajvera", "pnputil.exe", $"/add-driver \"{Path.Combine(dir, "*.inf")}\" /subdirs /install", true);
+    }
+
+    void ShowProblemDevices()
+    {
+        var hw = App.Hw;
+        string txt = hw == null ? "Konfiguracija još nije iščitana." :
+            hw.ProblemDevices.Count == 0 ? "✔ Nema uređaja s problemom (svi drajveri instalirani)." :
+            "Uređaji s problemom / bez drajvera:\n\n" + string.Join("\n", hw.ProblemDevices.Select(d => "• " + d)) + "\n\nOtvoriti Upravitelj uređaja?";
+        if (hw != null && hw.ProblemDevices.Count > 0)
+        {
+            if (MessageBox.Show(App.Main, txt, "Uređaji", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) App.Launch("devmgmt.msc");
+        }
+        else MessageBox.Show(App.Main, txt, "Uređaji", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    void CleanTemp()
+    {
+        var dirs = new List<string> { Path.GetTempPath() };
+        try { dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")); } catch { }
+        long freed = 0; int files = 0, skipped = 0;
+        Cursor.Current = Cursors.WaitCursor;
+        foreach (var d in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(d)) continue;
+            IEnumerable<string> all;
+            try { all = Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).ToList(); } catch { continue; }
+            foreach (var f in all)
+            {
+                try { var len = new FileInfo(f).Length; File.Delete(f); freed += len; files++; }
+                catch { skipped++; }
+            }
+            try
+            {
+                foreach (var sd in Directory.GetDirectories(d).OrderByDescending(x => x.Length))
+                    try { Directory.Delete(sd, true); } catch { }
+            }
+            catch { }
+        }
+        Cursor.Current = Cursors.Default;
+        MessageBox.Show(App.Main, $"Obrisano {files} fajlova ({Ui.FmtBytes(freed)}).\nPreskočeno (u upotrebi): {skipped}.", "Čišćenje TEMP", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    void EmptyBin()
+    {
+        int hr = Native.SHEmptyRecycleBin(App.Main.Handle, null, 0x1 | 0x2 | 0x4);
+        App.Main.Toast(hr == 0 || hr == -2147418113 ? "Koš za smeće ispražnjen." : $"Koš: kod 0x{hr:X8}");
+    }
+
+    void Sysprep()
+    {
+        string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "Sysprep", "sysprep.exe");
+        if (MessageBox.Show(App.Main,
+            "Sysprep će pripremiti Windows za novog korisnika (OOBE – pri sljedećem paljenju kupac kreira svoj nalog) i UGASITI laptop.\n\n" +
+            "• Prije toga spremite izvještaj!\n• Lokalni korisnički nalozi ostaju, ali se postavke resetuju.\n\nNastaviti?",
+            "Sysprep → OOBE", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        if (MessageBox.Show(App.Main, "Jeste li sigurni? Laptop će se ugasiti nakon pripreme.", "Potvrda", MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        Session.Save();
+        if (!App.Launch(exe, "/oobe /shutdown", true)) MessageBox.Show(App.Main, "Sysprep nije pokrenut.", "Sysprep");
+    }
+
+    void Restart(string args, string msg)
+    {
+        if (MessageBox.Show(App.Main, msg + "\n\nNespremljeni podaci u drugim programima biće izgubljeni. Nastaviti?", "Potvrda", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        Session.Save();
+        var (code, output) = Shell.Run(App.Sys32("shutdown.exe"), args, 10000);
+        if (code != 0) MessageBox.Show(App.Main, "Greška (" + code + "): " + output + (args.Contains("/fw") ? "\n\nNapomena: restart u BIOS radi samo na UEFI sistemima i zahtijeva admin prava." : ""), "Restart");
+    }
+
+    void OpenInventory()
+    {
+        string f = Path.Combine(AppPaths.ReportsDir, "inventar.csv");
+        if (File.Exists(f)) App.Launch(f);
+        else MessageBox.Show(App.Main, "inventar.csv još ne postoji – kreira se pri prvom spremanju izvještaja (ako je uključen CSV format).", "Inventar");
+    }
+
+    static void ShowLog()
+    {
+        using var f = new Form { Text = "Dnevnik grešaka / događaja", Size = new Size(Theme.S(900), Theme.S(520)), StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, Font = Theme.Base };
+        var tb = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = Theme.Mono, Text = Log.All(), BackColor = Color.White };
+        var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(46); bar.Padding = new Padding(Theme.S(6));
+        bar.Controls.Add(new UiButton("Zatvori", BtnKind.Secondary, f.Close));
+        bar.Controls.Add(new UiButton("Kopiraj", BtnKind.Ghost, () => App.Copy(tb.Text)));
+        bar.Controls.Add(new UiButton("Spremi u fajl", BtnKind.Ghost, () =>
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.ReportsDir);
+                string p = Path.Combine(AppPaths.ReportsDir, $"dnevnik_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+                File.WriteAllText(p, tb.Text, new UTF8Encoding(true));
+                App.Main.Toast("Dnevnik spremljen: " + p);
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message); }
+        }));
+        Ui.AddFill(f, tb);
+        Ui.AddBottom(f, bar);
+        f.ShowDialog(App.Main);
+    }
+
+    static void ShowSettings()
+    {
+        using var f = new Form { Text = "Postavke", StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, Font = Theme.Base, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        f.ClientSize = new Size(Theme.S(520), Theme.S(380));
+        var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(Theme.S(14)), AutoScroll = true };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.S(190)));
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        Control Row(string label, Control c)
+        {
+            var l = Ui.Lbl(label, Theme.Base, Theme.Muted); l.Margin = new Padding(0, Theme.S(8), 0, Theme.S(4));
+            c.Margin = new Padding(0, Theme.S(4), 0, Theme.S(4));
+            t.Controls.Add(l); t.Controls.Add(c);
+            return c;
+        }
+        var tech = Ui.Text("ime i prezime"); tech.Text = Settings.Technician; tech.Width = Theme.S(280);
+        Row("Tehničar:", tech);
+        var sep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(280) };
+        sep.Items.AddRange(new object[] { "; (tačka-zarez – Excel BiH/EU)", ", (zarez – Excel US)", "TAB" });
+        sep.SelectedIndex = Settings.CsvSeparator == "," ? 1 : Settings.CsvSeparator == "\t" ? 2 : 0;
+        Row("CSV separator:", sep);
+        var iso = new CheckBox { Text = "ISO raspored (BiH/EU, velika Enter tipka)", Checked = Settings.KeyboardIso, AutoSize = true };
+        Row("Tastatura:", iso);
+        var num = new CheckBox { Text = "Prikaži numerički blok (15\"+ laptopi)", Checked = Settings.KeyboardNumpad, AutoSize = true };
+        Row("", num);
+        var open = new CheckBox { Text = "Otvori HTML izvještaj nakon spremanja", Checked = Settings.OpenAfterSave, AutoSize = true };
+        Row("Izvještaj:", open);
+        var awake = new CheckBox { Text = "Spriječi spavanje dok program radi", Checked = Settings.KeepAwake, AutoSize = true };
+        Row("Napajanje:", awake);
+        var paths = Ui.Lbl("Izvještaji: " + AppPaths.ReportsDir + "\nDrajveri: " + AppPaths.DriversDir + "\nPostavke: " + AppPaths.SettingsFile, Theme.Small, Theme.Muted);
+        Row("Folderi:", paths);
+        var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(48); bar.Padding = new Padding(Theme.S(6));
+        bar.Controls.Add(new UiButton("Spremi", BtnKind.Primary, () =>
+        {
+            Settings.Technician = tech.Text.Trim();
+            Settings.CsvSeparator = sep.SelectedIndex == 1 ? "," : sep.SelectedIndex == 2 ? "\t" : ";";
+            Settings.KeyboardIso = iso.Checked; Settings.KeyboardNumpad = num.Checked;
+            Settings.OpenAfterSave = open.Checked;
+            Settings.KeepAwake = awake.Checked; App.SetKeepAwake(awake.Checked);
+            Settings.Save();
+            App.Main.Report?.LoadMeta();
+            f.Close();
+        }));
+        bar.Controls.Add(new UiButton("Odustani", BtnKind.Secondary, f.Close));
+        Ui.AddFill(f, t);
+        Ui.AddBottom(f, bar);
+        f.ShowDialog(App.Main);
+    }
+
+    static void About()
+    {
+        MessageBox.Show(App.Main,
+            "LaptopTester " + Program.Version + "\n\nPrenosivi alat za iščitavanje konfiguracije, testiranje i inventar laptopa.\n" +
+            "Radi bez instalacije (.NET Framework 4.7.2+ ugrađen u Windows 10/11).\n\n" +
+            "Prečice: Ctrl+S spremi izvještaj · F5 ponovo iščitaj · Ctrl+1…8 stranice\n\n" +
+            "Folder programa: " + AppPaths.ExeDir,
+            "O programu", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+}

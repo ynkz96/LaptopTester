@@ -1,0 +1,186 @@
+﻿==========================================================================
+ LaptopTester 1.0.1 — servis, testiranje i inventar laptopa
+==========================================================================
+
+Prenosivi program (jedan .exe, ~340 KB) za iščitavanje kompletne
+konfiguracije laptopa, testiranje hardvera i pravljenje izvještaja za
+interni sistem. Ne instalira se ništa — radi direktno s USB-a.
+
+Zahtjevi: Windows 10 (1803+) ili Windows 11. .NET Framework 4.7.2+ je
+već ugrađen u Windows, ništa se ne treba dodatno instalirati.
+
+
+--------------------------------------------------------------------------
+ 1. POKRETANJE
+--------------------------------------------------------------------------
+ 1. Kopirajte LaptopTester.exe na USB (npr. u folder E:\LaptopTester\).
+ 2. Na laptopu dvoklik na LaptopTester.exe.
+ 3. Windows pita za administratorska prava (UAC) -> kliknite "Da".
+    Bez admin prava program radi, ali NEĆE moći pročitati SMART diska,
+    TPM, BitLocker i sl. (u lijevom meniju piše "Bez admin prava" i ima
+    dugme "Pokreni kao admin").
+
+ Prvo pokretanje na novom računaru:
+  - Ako se pojavi plavi prozor "Windows je zaštitio vaš računar"
+    (SmartScreen): kliknite "Više informacija" -> "Ipak pokreni".
+    To je zato što program nije digitalno potpisan.
+  - Ako ste .exe preuzeli s interneta/maila: desni klik -> Svojstva ->
+    označite "Deblokiraj" (Unblock) -> U redu. Tada SmartScreen više ne
+    pita.
+  - Antivirus ponekad sumnjiči nepotpisane programe koji "hvataju"
+    tipkovnicu (test tastature to mora raditi). Dodajte izuzetak za
+    USB folder ako zatreba.
+
+ Program sve sprema NA USB, pored .exe fajla:
+   LaptopTester.exe
+   LaptopTester.ini          <- postavke (tehničar, formati, portovi...)
+   Izvjestaji\               <- svi izvještaji
+     inventar.csv            <- JEDAN red po laptopu (za Excel/interni sistem)
+     2026-12-14_1034_Lenovo_ThinkPad_T15s_Gen_1_PF2ABCDE.txt / .html / .json
+     .sesije\                <- automatski sačuvani rezultati po serijskom broju
+   Drajveri\                 <- izvezeni drajveri po modelu
+ Ako je USB zaštićen od pisanja, koristi se Dokumenti\LaptopTester.
+
+
+--------------------------------------------------------------------------
+ 2. PREPORUČENI RADNI TOK (bulk, npr. 50x ThinkPad T15s)
+--------------------------------------------------------------------------
+ 1. Pokrenite program -> konfiguracija se iščita sama (5–20 s).
+ 2. Stranica "Pregled": provjerite model, S/N, CPU, RAM, disk, bateriju
+    i UPOZORENJA (npr. loša baterija, disk s greškama, nema drajvera,
+    Windows nije aktiviran, BitLocker uključen...).
+ 3. "Testovi" -> "Pokreni sve redom (čarobnjak)": program vas vodi kroz
+    tastaturu, ekran, zvučnike, mikrofon, touchpad, kameru, portove,
+    bateriju/punjač i WiFi/BT. Na kraju svakog testa: Ispravno /
+    Neispravno / Preskoči (+ napomena).
+ 4. Ručne provjere (šarke, kućište, LED, ventilator...): ✔ / ✖ / N/A.
+ 5. "Izvještaj": upišite interni broj (može barkod skenerom), status,
+    ocjenu, kozmetiku i napomenu -> "Spremi izvještaj" (ili Ctrl+S).
+ 6. Na glavnom računaru otvorite USB\Izvjestaji\inventar.csv — svaki
+    laptop je jedan red, spreman za uvoz u interni sistem.
+
+ Ako se program zatvori ili laptop restartuje, rezultati testova se NE
+ gube: pri sljedećem pokretanju na istom laptopu (isti S/N) program nudi
+ da učita prethodne rezultate (do 14 dana).
+
+
+--------------------------------------------------------------------------
+ 3. STRANICE I FUNKCIJE
+--------------------------------------------------------------------------
+ PREGLED
+  - Proizvođač, model, MTM/SKU, serijski broj, BIOS, UEFI/Secure Boot/TPM
+  - CPU (generacija, jezgre), RAM (tip, brzina, lemljeno/slotovi), disk,
+    grafika, ekran (dijagonala, rezolucija, Hz, panel iz EDID-a, touch),
+    baterija, WiFi/LAN/BT/LTE, kamera, čitač otiska, Windows i aktivacija,
+    OEM ključ iz BIOS-a, uređaji bez drajvera
+  - KLIK NA PLOČICU (Procesor, Memorija, Disk, Grafika, Ekran, Baterija,
+    Windows, Bežično) otvara prozor sa svim detaljima te komponente
+    (npr. moduli RAM-a, SMART diska, drajver i hardverski ID grafike,
+    panel ekrana, kapacitet baterije) + prečice (test, stranica, alati)
+  - Dugmad: Kopiraj red za Excel, Kopiraj S/N, Kopiraj sažetak
+  - "Sve informacije": dvoklik kopira vrijednost
+
+ TESTOVI
+  - Tastatura: vizuelni raspored (ISO/BiH, opcionalno numerički blok),
+    otkriva i "zaglavljene" tipke; Win/Alt+Tab se blokiraju dok traje test
+  - Ekran: 17 obrazaca preko cijelog ekrana (mrtvi pikseli, boje,
+    gradijenti, curenje svjetla), test svjetline (auto 100->0->100 %)
+  - Zvučnici: lijevi/desni/oba kanala, naizmjenično, sweep 20 Hz–20 kHz,
+    bas test; dugme "Uključi zvuk + 70 %" skida mute
+  - Mikrofon: nivo signala uživo, snimanje 5 s i reprodukcija
+  - Touchpad: pokrivenost površine, lijevi/desni/dupli klik, prevlačenje,
+    scroll gore/dolje/lijevo/desno, pinch-zoom, dodir ekrana
+  - Kamera: otvara Windows aplikaciju Kamera + popis kamera
+  - Portovi: AUTOMATSKA detekcija — ubacujte USB stick/miš u portove
+    redom, program sam prepozna i označi port. Isto za HDMI, LAN, SD,
+    slušalice i punjač. Listu portova možete prilagoditi po modelu.
+  - Baterija i punjač: zdravlje baterije + test isključivanja/uključivanja
+    punjača
+  - WiFi i Bluetooth: mreže u dometu sa jačinom signala, BT adapter
+  - Disk / CPU / RAM: vode na odgovarajuće stranice
+
+ DISK I SMART
+  - Zdravlje diska direktno iz SMART/NVMe loga: preostali vijek %,
+    sati rada, broj paljenja, TB upisano, realocirani sektori, greške,
+    temperatura -> ocjena Dobro / Upozorenje / Loše
+  - Test brzine (sekvencijalno čitanje/pisanje + 4K nasumično), bez keša
+
+ BATERIJA
+  - Projektovani i trenutni kapacitet, zdravlje %, ciklusi, proizvođač
+  - Stanje uživo (%, snaga punjenja/pražnjenja u W, napon, procjena)
+  - Windows izvještaj o bateriji (powercfg) jednim klikom
+  - Test pražnjenja (graf zadnjih 12 min)
+
+ MREŽA
+  - Svi adapteri (MAC, IP, brzina), WiFi mreže u dometu
+  - Ping test, test brzine interneta, ipconfig
+
+ PERFORMANSE
+  - CPU stres test (1–30 min): opterećenje, frekvencija, temperatura,
+    automatska detekcija thermal throttlinga
+  - Brzi RAM test (upis/provjera uzoraka u ~70 % slobodne memorije)
+
+ SERVISNI ALATI
+  - Windows alati (Upravitelj uređaja, Diskovi, msinfo32, dxdiag,
+    Preglednik događaja, Monitor pouzdanosti, CMD/PowerShell kao admin...)
+  - Direktni linkovi na postavke (Update, Aktivacija, privatnost kamere/
+    mikrofona...)
+  - DRAJVERI ZA BULK: "Izvezi drajvere na USB" na prvom laptopu ->
+    USB\Drajveri\<Model>\ ; na ostalim laptopima istog modela
+    "Instaliraj drajvere s USB-a" (program sam nađe folder za taj model)
+  - Priprema za prodaju: čišćenje TEMP-a, koša, cleanmgr, SFC, DISM,
+    Reset PC, Sysprep -> OOBE (laptop se ugasi spreman za kupca)
+  - Restart direktno u BIOS/UEFI, napredno pokretanje
+  - Dnevnik grešaka, postavke (tehničar, CSV separator, raspored tastature)
+
+ IZVJEŠTAJ
+  - Tehničar, interni broj (barkod), status, ocjena, kozmetika, napomena
+  - Formati: TXT, HTML (lijep za printanje/slanje kupcu), JSON, inventar.csv
+  - "Kopiraj red za Excel": nalijepite direktno u Excel tabelu (Ctrl+V)
+
+
+--------------------------------------------------------------------------
+ 4. UVOZ U INTERNI SISTEM
+--------------------------------------------------------------------------
+ inventar.csv — UTF-8, separator ";" (Excel u BiH/EU ga otvara direktno
+ dvoklikom; separator se može promijeniti u Postavkama). Kolone su uvijek
+ istim redom:
+   Datum; Tehničar; Interni broj; Status; Ocjena; Proizvođač; Model;
+   Šifra modela (MTM/SKU); Serijski broj; BIOS; Procesor; Jezgre/Niti;
+   RAM (GB); RAM detalji; Disk; Disk model; Disk zdravlje; Grafika; Ekran;
+   Panel; Touchscreen; Baterija zdravlje; Baterija ciklusi; Baterija
+   kapacitet; WiFi; Bluetooth; Kamera; Čitač otiska; LTE/WWAN; Windows;
+   Aktivacija; OEM ključ (BIOS); BitLocker; Test: ... (po jedan za svaki
+   test: OK / NOK / N/A / -); Ručne provjere; Upozorenja; Kozmetika;
+   Napomena
+ Ako je inventar.csv otvoren u Excelu dok spremate, red se spremi u novi
+ fajl inventar_<datum>.csv (ništa se ne gubi).
+
+ Za programski uvoz koristite .json fajl (sekcija "inventar" ima ista
+ polja kao CSV, plus "testovi" i "detalji").
+
+
+--------------------------------------------------------------------------
+ 5. PREČICE
+--------------------------------------------------------------------------
+ Ctrl+S        spremi izvještaj
+ F5            ponovo iščitaj konfiguraciju
+ Ctrl+1 … 8    prelazak na stranice
+ Esc           zatvara test ekrana preko cijelog ekrana
+ Razmak / klik sljedeći obrazac u testu ekrana
+
+
+--------------------------------------------------------------------------
+ 6. OGRANIČENJA I SAVJETI
+--------------------------------------------------------------------------
+ - Fn tipka se ne može detektovati (radi u hardveru). Fn kombinacije
+   (svjetlina, zvuk) provjerite ručno — postoji ručna provjera za to.
+ - Windows 11 24H2+: lista WiFi mreža traži uključenu "Lokaciju"
+   (dugme "Lokacija (Win11)" u WiFi testu).
+ - SMART, TPM i BitLocker status traže admin prava.
+ - Temperatura CPU-a: neki laptopi ne prijavljuju temperaturu Windowsu
+   (prikazuje se "n/d") — frekvencija i throttling se i dalje mjere.
+ - RAM test iz Windowsa je brza provjera; za temeljit test koristite
+   "Windows test memorije" (restart) ili MemTest86.
+ - Sysprep i "Restart u BIOS" traže potvrdu — prije toga spremite
+   izvještaj.
