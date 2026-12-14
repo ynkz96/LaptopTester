@@ -57,8 +57,8 @@ class MainForm : Form
         _pageSub.Location = new Point(Theme.S(20), Theme.S(46));
         var actions = Ui.Flow(false, FlowDirection.RightToLeft);
         actions.AutoSize = true;
-        actions.Controls.Add(new UiButton("Spremi izvještaj  (Ctrl+S)", BtnKind.Primary, QuickSave) { MinimumSize = new Size(Theme.S(200), Theme.S(38)) });
-        actions.Controls.Add(new UiButton("↻ Osvježi (F5)", BtnKind.Secondary, () => Collect()) { MinimumSize = new Size(Theme.S(120), Theme.S(38)) });
+        actions.Controls.Add(new UiButton("Spremi izvještaj  (Ctrl+S)", BtnKind.Primary, QuickSave) { MinimumSize = new Size(Theme.S(200), Theme.S(38)), Glyph = G.Save });
+        actions.Controls.Add(new UiButton(Theme.HasIconFont ? "Osvježi (F5)" : "↻ Osvježi (F5)", BtnKind.Secondary, () => Collect()) { MinimumSize = new Size(Theme.S(130), Theme.S(38)), Glyph = G.Refresh });
         top.Controls.Add(_pageTitle); top.Controls.Add(_pageSub); top.Controls.Add(actions);
         top.Resize += (s, e) => actions.Location = new Point(top.Width - actions.Width - Theme.S(14), Theme.S(14));
 
@@ -85,14 +85,15 @@ class MainForm : Form
         Disk = new DiskPage();
         Battery = new BatteryPage();
         Report = new ReportPage();
-        AddPage("Pregled", G.Laptop, Overview);
-        AddPage("Testovi", G.Checklist, Tests);
-        AddPage("Disk i SMART", G.Disk, Disk);
-        AddPage("Baterija", G.Battery, Battery);
-        AddPage("Mreža", G.Wifi, new NetworkPage());
-        AddPage("Performanse", G.Speed, new PerfPage());
-        AddPage("Servisni alati", G.Tools, new ToolsPage());
-        AddPage("Izvještaj", G.Doc, Report);
+        AddPage("Uređaj", "Pregled", G.Laptop, Overview);
+        AddPage("Uređaj", "Testovi", G.Checklist, Tests);
+        AddPage("Dijagnostika", "Disk i SMART", G.Disk, Disk);
+        AddPage("Dijagnostika", "Baterija", G.Battery, Battery);
+        AddPage("Dijagnostika", "Mreža", G.Wifi, new NetworkPage());
+        AddPage("Dijagnostika", "Performanse i stres", G.Speed, new PerfPage());
+        AddPage("Servis", "Programi", G.Download, new SoftwarePage());
+        AddPage("Servis", "Servisni alati", G.Tools, new ToolsPage());
+        AddPage("Servis", "Izvještaj", G.Doc, Report);
         LayoutNav();
         Navigate(Overview);
 
@@ -102,49 +103,70 @@ class MainForm : Form
 
     Panel _navPanel;
     Label _adminLbl;
+    readonly List<Control> _navControls = new();
+    string _lastGroup;
 
     void BuildSidebar()
     {
         var head = new Panel { BackColor = Theme.Sidebar };
-        var logo = Ui.Lbl("LaptopTester", new Font("Segoe UI", 15f, FontStyle.Bold), Color.White);
-        logo.Location = new Point(Theme.S(18), Theme.S(18));
-        var sub = Ui.Lbl("servis · test · inventar", Theme.Small, Color.FromArgb(140, 150, 170));
-        sub.Location = new Point(Theme.S(20), Theme.S(50));
-        head.Controls.Add(logo); head.Controls.Add(sub);
+        head.Paint += (s, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var lg = new LinearGradientBrush(new Rectangle(0, 0, head.Width, head.Height + 1), Theme.SidebarTop, Theme.Sidebar, 90f)) g.FillRectangle(lg, head.ClientRectangle);
+            var logo = new Rectangle(Theme.S(18), Theme.S(20), Theme.S(40), Theme.S(40));
+            using (var p = Theme.Round(logo, Theme.S(11)))
+            using (var lg2 = new LinearGradientBrush(logo, Theme.Accent, Theme.Violet, 45f)) g.FillPath(lg2, p);
+            if (Theme.HasIconFont)
+                using (var f = Theme.Icon(17f)) TextRenderer.DrawText(g, G.Laptop, f, logo, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            else TextRenderer.DrawText(g, "LT", Theme.H3, logo, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            using (var tf = new Font("Segoe UI", 14f, FontStyle.Bold))
+                TextRenderer.DrawText(g, "LaptopTester", tf, new Point(Theme.S(66), Theme.S(18)), Color.White, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, "servis · test · inventar", Theme.Small, new Point(Theme.S(67), Theme.S(44)), Color.FromArgb(148, 163, 184), TextFormatFlags.NoPadding);
+        };
 
-        _navPanel = new Panel { BackColor = Theme.Sidebar };
+        _navPanel = new Panel { BackColor = Theme.Sidebar, AutoScroll = true };
 
         var bottom = new Panel { BackColor = Theme.Sidebar };
+        bottom.Paint += (s, e) => { using var p = new Pen(Color.FromArgb(30, 41, 59)); e.Graphics.DrawLine(p, Theme.S(16), 0, bottom.Width - Theme.S(16), 0); };
         bool admin = App.IsAdmin;
         _adminLbl = Ui.Lbl(admin ? "● Administrator" : "● Bez admin prava", Theme.SmallBold, admin ? Color.FromArgb(74, 222, 128) : Color.FromArgb(251, 191, 36));
-        _adminLbl.Location = new Point(Theme.S(18), Theme.S(10));
+        _adminLbl.Location = new Point(Theme.S(20), Theme.S(12));
         bottom.Controls.Add(_adminLbl);
-        int y = Theme.S(34);
+        int y = Theme.S(36);
         if (!admin)
         {
-            var b = new UiButton("Pokreni kao admin", BtnKind.Dark, App.RestartAsAdmin) { Location = new Point(Theme.S(14), y), Width = Theme.S(190) };
-            b.AutoSize = false; b.Size = new Size(Theme.S(194), Theme.S(32));
+            var b = new UiButton("Pokreni kao admin", BtnKind.Dark, App.RestartAsAdmin) { Location = new Point(Theme.S(16), y) };
+            b.AutoSize = false; b.Size = new Size(Theme.S(192), Theme.S(32));
             bottom.Controls.Add(b);
             y += Theme.S(40);
         }
-        var awake = new CheckBox { Text = "Spriječi spavanje", Checked = Settings.KeepAwake, ForeColor = Theme.SidebarText, Font = Theme.Small, AutoSize = true, Location = new Point(Theme.S(16), y) };
+        var awake = new CheckBox { Text = "Spriječi spavanje", Checked = Settings.KeepAwake, ForeColor = Theme.SidebarText, Font = Theme.Small, AutoSize = true, Location = new Point(Theme.S(18), y), BackColor = Theme.Sidebar };
         awake.CheckedChanged += (s, e) => { Settings.KeepAwake = awake.Checked; App.SetKeepAwake(awake.Checked); Settings.Save(); };
         bottom.Controls.Add(awake);
-        var ver = Ui.Lbl("v" + Program.Version + (AppPaths.PortableWritable ? "  ·  prenosivi način" : "  ·  USB zaštićen"), Theme.Small, Color.FromArgb(110, 120, 140));
-        ver.Location = new Point(Theme.S(18), y + Theme.S(26));
+        var ver = Ui.Lbl("v" + Program.Version + (AppPaths.PortableWritable ? "  ·  prenosivi način" : "  ·  USB zaštićen"), Theme.Small, Theme.SidebarMuted);
+        ver.Location = new Point(Theme.S(20), y + Theme.S(26));
         bottom.Controls.Add(ver);
 
         Ui.AddFill(_sidebar, _navPanel);
-        Ui.AddTop(_sidebar, head, Theme.S(84));
+        Ui.AddTop(_sidebar, head, Theme.S(80));
         Ui.AddBottom(_sidebar, bottom, y + Theme.S(54));
     }
 
-    void AddPage(string name, string glyph, Page page)
+    void AddPage(string group, string name, string glyph, Page page)
     {
         page.Title = name;
+        if (group != _lastGroup)
+        {
+            var h = new NavHeader(group);
+            _navPanel.Controls.Add(h);
+            _navControls.Add(h);
+            _lastGroup = group;
+        }
         var nav = new NavItem(name, glyph);
         nav.Click += (s, e) => Navigate(page);
         _navPanel.Controls.Add(nav);
+        _navControls.Add(nav);
         page.Visible = false;
         Ui.AddFill(_host, page);
         _pages.Add((nav, page));
@@ -152,12 +174,12 @@ class MainForm : Form
 
     void LayoutNav()
     {
-        int y = Theme.S(6);
-        foreach (var (nav, _) in _pages)
+        int y = Theme.S(4);
+        foreach (var c in _navControls)
         {
-            nav.SetBounds(0, y, Theme.S(224), Theme.S(42));
-            nav.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-            y += Theme.S(44);
+            c.SetBounds(0, y, Theme.S(224), c.Height);
+            c.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
+            y += c.Height + (c is NavItem ? Theme.S(2) : 0);
         }
     }
 
@@ -182,10 +204,21 @@ class MainForm : Form
         if (_current == p) _pageSub.Text = s;
     }
 
-    public void Toast(string text)
+    ToastPanel _toast;
+    public void Toast(string text) => Toast(text, Lvl.Normal);
+    public void Toast(string text, Lvl lvl)
     {
+        if (InvokeRequired) { BeginInvoke((Action)(() => Toast(text, lvl))); return; }
         _status.Text = text;
         _toastTimer.Stop(); _toastTimer.Start();
+        if (_toast == null)
+        {
+            _toast = new ToastPanel();
+            Controls.Add(_toast);
+        }
+        _toast.ShowText(text, lvl);
+        _toast.Location = new Point(ClientSize.Width - _toast.Width - Theme.S(24), ClientSize.Height - _toast.Height - Theme.S(44));
+        _toast.BringToFront();
     }
 
     protected override void OnShown(EventArgs e)

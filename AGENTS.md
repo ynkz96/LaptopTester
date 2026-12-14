@@ -1,0 +1,184 @@
+# LaptopTester — upute za AI agente (Codex, Claude…) i programere
+
+> Ovaj fajl opisuje projekat, pravila i stanje. Pročitaj ga cijelog prije bilo kakve izmjene.
+> Korisnički priručnik (za tehničara) je `PROCITAJ.txt`.
+
+## 1. Šta je ovo i za koga
+
+**LaptopTester** je prenosivi Windows alat (jedan `.exe`, radi s USB-a bez instalacije) za
+**servisera laptopa u firmi Doper Tech (BiH)**. Firma kupuje rabljene poslovne laptope u
+velikim serijama (npr. 20× Dell Latitude 5510, 50× Lenovo ThinkPad T15s, 100× ThinkBook 14 G2),
+reinstalira Windows, testira svaki komad i prodaje ih.
+
+Program na svakom laptopu:
+1. iščita kompletnu konfiguraciju (model, S/N, CPU, RAM, disk + SMART, baterija, ekran/EDID,
+   mreža, Windows i aktivacija, sigurnost/zaključavanje, stabilnost iz dnevnika događaja);
+2. vodi kroz testove hardvera (tastatura, ekran, zvuk, mikrofon, touchpad, kamera, portovi,
+   baterija, WiFi/BT, disk, CPU, RAM, GPU);
+3. radi naprednu analizu performansi i stres test s objašnjenjem **jednostavnim jezikom**;
+4. pomaže pripremu za prodaju (programi, bloatware, licenca, drajveri, Sysprep, naljepnica, oglas);
+5. **na klik** pravi izvještaj (TXT/HTML/JSON) i red u `inventar.csv` za uvoz u interni sistem.
+
+**Cilj:** jedan brz, lagan, "sve-u-jednom" alat koji serviseru štedi vrijeme na velikim serijama
+i daje pouzdan, razumljiv zaključak o stanju svakog komada.
+
+## 2. Tvrda pravila (ne kršiti)
+
+- **Jedan prenosivi exe.** .NET Framework **4.7.2**, WinForms, C# `LangVersion latest`.
+  **Nema NuGet paketa u runtime-u niti dodatnih DLL-ova** (jedini paket je
+  `Microsoft.NETFramework.ReferenceAssemblies`, samo za build). Smiju se koristiti samo
+  assembly-ji koji dolaze uz Windows (System.Management, System.Numerics, System.Xml.Linq…).
+  Resursi (npr. `src/Perf/gpu.html`) idu kao `EmbeddedResource`.
+- **Bez instalacije, bez registracije servisa, bez interneta za osnovne funkcije.**
+  Sve se sprema pored exe-a (`AppPaths`), fallback `Dokumenti\LaptopTester`.
+- **UI je na bosanskom (ijekavica)**, kratko i jasno. Svaki problem objasniti: *šta znači* i *šta uraditi*.
+- **Samo legalna aktivacija Windowsa/Officea** (OEM ključ iz BIOS-a, uneseni ključ, `slmgr`,
+  `changepk`). **Ne integrisati MAS/massgrave, KMS emulatore ni bilo kakve "crack" skripte**:
+  laptopi se prodaju, to je pravni rizik za firmu. Korisnik je to već tražio i odbijeno je.
+- **Nikad ne srušiti program zbog nedostupnog podatka.** Svaki korak prikupljanja je izolovan
+  (`try/catch`, `Step(...)` u `HwCollector`); nedostupno = "Nepoznato"/"n/d", ne izuzetak.
+- **Destruktivne akcije** (BitLocker off, deinstalacija, Sysprep, reset, brisanje) uvijek traže potvrdu.
+  Skeniranje površine diska je i mora ostati **samo čitanje**.
+- **Privatnost:** nema telemetrije ni slanja podataka. Podaci o laptopu i korisniku ostaju lokalno.
+- **`inventar.csv`**: kolone su fiksnim redom (`ReportBuilder.Row`). Dodavanje kolone mijenja
+  zaglavlje → program sam pravi novi `inventar_<datum>.csv` (stari se ne dira). Svaku promjenu
+  kolona upisati u `PROCITAJ.txt` (sekcija "UVOZ U INTERNI SISTEM").
+- **`PROCITAJ.txt`** je UTF-8 **s BOM-om** i **CRLF** krajevima linija (čita se u Notepadu).
+  Ako ga mijenjaš Pythonom: `open(..., 'w', encoding='utf-8-sig', newline='')` i `\r\n`.
+- **Verzija** je na dva mjesta: `src/Program.cs` (`Program.Version`) i `LaptopTester.csproj` (`<Version>`).
+- Hardverske podatke (pogotovo Lenovo/Dell/HP WMI klase) ne izmišljati. Ako nisi siguran u
+  ime klase/polja, napravi to kao "best effort" s fallbackom na "Nepoznato".
+
+## 3. Build i pokretanje
+
+```bash
+# Windows ili Linux, .NET SDK 8+ (Visual Studio 2022 također radi)
+dotnet build -c Release            # → bin/Release/LaptopTester.exe
+```
+- Na Windowsu: pokreni `bin\Release\LaptopTester.exe` (traži admin preko `app.manifest`,
+  `highestAvailable`). Bez admina radi, ali bez SMART-a, TPM-a, BitLockera, skeniranja površine.
+- Pakovanje za korisnika: `dist/LaptopTester/` = `LaptopTester.exe` + `PROCITAJ.txt`, zip
+  `dist/LaptopTester_vX.Y.Z.zip`.
+
+### Testiranje na Linuxu (bez Windowsa)
+Na Linuxu se exe može pokrenuti pod **Mono + Xvfb** samo za provjeru UI-a (WMI, kernel32,
+Windows dnevnik, baterija itd. tamo ne rade; to je očekivano). Alat je u `tools/ui-harness`:
+
+```bash
+dotnet build -c Release                                  # glavni exe
+cd tools/ui-harness && dotnet build -c Release -o out    # harness (kopira LaptopTester.exe u out/)
+mkdir -p shots
+xvfb-run -a -s "-screen 0 1400x900x24" mono out/Harness.exe shots [mod]
+```
+Harness učitava `LaptopTester.exe` (ili putanju iz `LT_EXE`), ubacuje lažni `HwInfo`
+(ThinkPad T15s) i slika ekrane u `shots/`. Modovi:
+- *(bez moda)*: sve stranice (`page1..9.png`) i svi test prozori (`test_*.png`);
+- `details`: Pregled + prozori detalja pločica; pločice zadaje `H_KEYS=disk,cpu,sec,stab`, a `H_BAD=1` uključuje "loš" scenarij;
+- `perf`: kompletna analiza performansi (Brzo, bez GPU-a), ispisuje tekstualni izvještaj;
+- `gpu`: pokreće GPU server i ispisuje URL; stranicu otvara `gpu_pw.js` (Playwright + SwiftShader);
+- `surface`: skeniranje površine s lažnim diskom; `H_FULL=1` za kompletan način;
+- `disp`: test odziva, popravak piksela i test ekrana;
+- `label`: generiše `shots/label.html` i ispisuje tekst oglasa;
+- `report`: izvještaj.
+Pomoćne skripte (Node + Playwright, `NODE_PATH=$(npm root -g)`): `html_pw.js <html> <png>`,
+`label_pw.js <html> <png>` (barkod se može provjeriti s `pip install zxing-cpp pillow`).
+Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `System.Xml.Linq`, `PowerStatus`.
+
+## 4. Arhitektura (src/)
+
+| Fajl | Šta radi |
+|---|---|
+| `Program.cs` | `Main`, `Program.Version`, `AppPaths` (putanje pored exe-a), `Settings` (LaptopTester.ini), `Log`, `App` (globalno stanje: `App.Hw`, `App.Results`, `App.Meta`, `App.Main`, `Launch`, `Copy`, `IsAdmin`, `RestartAsAdmin`) |
+| `MainForm.cs` | Glavni prozor, bočni meni, `Page` bazna klasa (`OnHwLoaded`, `OnActivated`), `AddPage`, `GoTo<T>()`, `Toast`, prečice (Ctrl+S, F5, Ctrl+1…9), pokretanje `HwCollector` |
+| `Native.cs` | P/Invoke (CreateFile/ReadFile/DeviceIoControl, VirtualAlloc, tastatura hook, memorija…) |
+| `GlobalUsings.cs` | globalni `using`-i |
+| **Ui/** `Theme.cs` | Boje, `Theme.S()` (DPI skaliranje), `G` (Segoe Fluent glifovi), `Lvl` (Normal/Good/Warn/Bad/Muted), `Ui` helperi (Lbl, Flow, Text, AddTop/Bottom/Left/Right/Fill, FmtBytes, FmtDisk, FmtSpan), kontrole: `UiButton`/`BtnKind`, `Card`, `ScoreRing`, `Spinner`, `GradientPanel`, `Meter`, `KvList`, `MiniChart`, `NavItem`, `ToastPanel` |
+| **Hw/** `HwCollector.cs` | Prikupljanje svega (WMI + registar), korak po korak, svaki izolovan; puni `HwInfo` (ključevi + `InfoSection`) i upozorenja |
+| `HwInfo.cs` | `HwInfo` (`Get/Set` ključ→vrijednost, `Sections`, `Warnings`, `Disks`, `Batteries`, `Displays`…), `InfoSection`, `DiskData`, `DisplayName` |
+| `SecurityProbe.cs` | BIOS lozinke (Lenovo/Dell/HP WMI), Computrace, Autopilot, MDM, Entra ID, lokalni nalozi; stabilnost iz Event Loga (BSOD 1001, WHEA, Kernel-Power 41, disk 7/51/153, NTFS 55, stor 129), minidump, pending reboot, CMOS sat |
+| `Smart.cs`, `Battery.cs`, `Audio.cs`, `Wlan.cs`, `Wmi.cs` | SMART/NVMe log, baterija, zvuk (Core Audio), WLAN API, `Wmi`/`Reg`/`Shell` helperi |
+| **Pages/** `OverviewPage.cs` | Pregled: hero (model, čipovi, ocjena 0–100), 12 pločica (`StatTile`: cpu, ram, disk, gpu, screen, bat, win, net, dev, sec, stab, tests), detalji na klik, upozorenja; klasa `Vendor` (garancija/drajveri po S/N) |
+| `TestsPage.cs` | Kartice testova, čarobnjak, ručne provjere, `Prompt` dijalog |
+| `DiskPage.cs` | SMART kartice, test brzine (`DiskBench`, uklj. USB [USB] s objašnjenjem), dugme za skeniranje površine |
+| `BatteryNetworkPages.cs` | Baterija (uživo, graf, powercfg) i Mreža |
+| `PerfPage.cs` | UI analize performansi (profil, faze uživo, graf, nalazi, HTML) |
+| `SoftwarePage.cs` | Katalog programa (`programi.ini`, winget, msstore, offline folder `Programi\`, Ninite fallback) |
+| `ToolsPage.cs` | Servisni alati (grupe dugmadi), `CommandRunnerForm` (komanda s izlazom uživo) |
+| `ServiceTools.cs` | Licenca (OEM ključ, changepk, slmgr), instalirani programi, startup, bloatware (Appx), BitLocker, sat, mreža, energija; `ListToolForm` |
+| `ReportPage.cs` | Unos meta podataka i spremanje izvještaja |
+| **Perf/** `PerfSuite.cs` | Orkestracija faza (sys, idle, cpu, stress, ram, gpu, combo, an) na pozadinskoj niti + monitor uživo |
+| `CpuBench.cs` | 5 benchmarka (int, SSE/Vector4, ZIP, AES, sort), mjerenje GHz, `StressUnit` s provjerom rezultata, `CpuLoad` |
+| `MemBench.cs` | RAM konfiguracija (WMI), propusnost, latencija (pointer chase), provjera grešaka |
+| `GpuBench.cs` + `gpu.html` | Lokalni HTTP server + Edge/Chrome `--app` prozor, WebGL benchmark, VRAM test, hash provjera, hibridna grafika |
+| `SysProbe.cs` | Napajanje (powrprof), procesi u pozadini, temperatura, `LoadMeter` |
+| `PerfModel.cs` | `Finding`, `FSev`, `PerfProfile`, `PerfResult` |
+| `PerfAnalyzer.cs` | Pravila → nalazi na bosanskom (šta znači / šta uraditi), poređenje s istim modelom (`performanse.csv`), tekst i HTML izvještaj |
+| **Report/** `ReportBuilder.cs` | TXT/HTML/JSON izvještaj, `Row()` = kolone inventara, CSV/TSV |
+| `Results.cs` | `TestDefs` (13 testova), `TestResults`, `ReportMeta`, `Session` (auto-spremanje po S/N) |
+| `LabelBuilder.cs` | `Code128` (SVG barkod), naljepnica 100×62 mm, tekst za oglas (OLX) |
+| **Tests/** | `TestFormBase` + test prozori: `KeyboardTest`, `DisplayTest` (+ `DisplayExtras`: ghosting, popravak piksela), `AudioTests`, `TouchpadTest`, `PortsTest`, `SmallTests` (kamera, WiFi…), `SurfaceScan` (mapa blokova) |
+
+## 5. Kako dodati…
+
+- **Novi podatak o hardveru:** u `HwCollector` (ili novi `*Probe.cs` + `Step(...)` u `Collect`)
+  → `h.Set("Kljuc", vrijednost)` + red u odgovarajućoj `InfoSection` (`s.Add(naziv, vrijednost, Lvl)`)
+  → po potrebi `h.Warnings.Add((Lvl.Warn, "tekst"))`. Ako ide u inventar → `ReportBuilder.Row` + `PROCITAJ.txt`.
+- **Novi test:** `TestDef` u `TestResults.Defs` (ključ, naziv, glif, opis, interaktivan) → forma
+  koja nasljeđuje `TestFormBase` → mapiranje u `TestsPage.CreateForm`/`Run` → po želji u `WizardOrder`.
+  Rezultat: `App.Results.Set(key, TStatus, note, details)`. Napomena: novi test = nova kolona u CSV-u.
+- **Nova stranica:** klasa `: Page` → `AddPage("Grupa", "Naziv", G.Glif, new XPage())` u `MainForm`.
+- **Novi servisni alat:** statička metoda u `ServiceTools` → stavka u odgovarajućoj `Group(...)` u `ToolsPage`.
+  Za komande koristi `CommandRunnerForm.Run(naslov, exe, args)`; za admin `ServiceTools.NeedAdmin`.
+- **Novi nalaz u analizi performansi:** pravilo u `PerfAnalyzer.Analyze` → `Finding(sev, oblast, naslov, šta znači, šta uraditi)`.
+- **Novi program u katalogu:** podrazumijevana lista u `SwCatalog` (SoftwarePage.cs); format linije
+  `Kategorija | Naziv | WingetId[@msstore] | Opis | preseti | detekcija`.
+
+## 6. Zamke (naučeno na teži način)
+
+- **.NET Framework 4.7.2 ≠ moderni .NET:** nema `Vector<T>` (koristi `System.Numerics.Vector4`),
+  nema `string.Contains(char)` (koristi `IndexOf`), `record` traži `IsExternalInit` (koristi klasu),
+  `IEnumerable.Count` je metoda `Count()`.
+- **WinForms docking (`Ui.Add*`):** ranije dodana kontrola je *vanjska*. Redoslijed:
+  `AddFill`, pa trake koje trebaju ići preko cijele širine (`AddTop`/`AddBottom`), pa bočni paneli.
+- **`Ui.Flow` s `AutoSize=true`** mora imati `AutoSizeMode.GrowAndShrink` (sada je podrazumijevano u `Ui.Flow`),
+  inače panel ostane visok 100 px i preklapa druge kontrole.
+- **Animacije/fullscreen petlje:** ne praviti beskonačni `BeginInvoke`/`Invalidate` lanac na UI niti
+  (izgladni `WM_TIMER`, tajmeri ostatka programa staju). Takt na pozadinskoj niti (`DwmFlush`) → vidi `FullscreenBase`.
+- **Dugi poslovi** (WMI, benchmark, skeniranje) idu na pozadinsku nit; UI ažurirati preko `BeginInvoke`.
+- **Device putanje** (`\\.\PhysicalDriveN`) otvarati preko `Native.CreateFile` (FileStream ih na .NET Frameworku ne dozvoljava);
+  `FILE_FLAG_NO_BUFFERING` traži poravnat bafer → `VirtualAlloc`.
+- **Mono** služi samo za screenshotove; nikad ne zaključivati o radu hardverskih funkcija iz Mono-a.
+
+## 7. Stanje projekta
+
+### Urađeno (v1.1.0)
+- Iščitavanje konfiguracije + Pregled (ocjena, 12 pločica, detalji, upozorenja), garancija/drajveri po S/N.
+- 13 testova (uklj. automatska detekcija portova, čarobnjak, ručne provjere, auto-spremanje sesije).
+- Sigurnost i vlasništvo + stabilnost sistema (60 dana).
+- Napredna analiza performansi CPU/RAM/GPU s objašnjenjima, HTML izvještajem i poređenjem istog modela.
+- Disk: SMART, brzina (uklj. USB 2/3 verdikt), skeniranje površine (samo čitanje).
+- Ekran: obrasci boja, svjetlina, test odziva (ghosting), popravak zaglavljenih piksela.
+- Programi (winget, preseti, offline USB), servisni alati (licenca, bloatware, startup, BitLocker, sat, mreža…),
+  naljepnica s Code128 barkodom, tekst za oglas.
+- Izvještaji TXT/HTML/JSON + `inventar.csv`, `PROCITAJ.txt`.
+
+### Nije provjereno na stvarnom Windows laptopu (prioritet za testiranje)
+- čitanje temperature (`MSAcpi_ThermalZoneTemperature` / ThermalZoneInformation);
+- GPU test u Edge `--app` prozoru (posebno hibridna grafika i `UserGpuPreferences`);
+- powrprof API-ji (plan napajanja, maks. stanje procesora, power mode overlay);
+- BIOS lozinke i Computrace preko WMI-ja proizvođača (Lenovo/Dell/HP);
+- čitanje Windows Event Loga (BSOD/WHEA/disk);
+- skeniranje površine na stvarnom disku (`\\.\PhysicalDriveN`), `DwmFlush` takt;
+- winget instalacija, uklanjanje Appx paketa, slmgr/changepk tokovi.
+
+## 8. Ideje za dalje (backlog, nije urađeno)
+
+- **Batch/serija mod:** jedan klik = iščitaj + automatski testovi (disk, perf Brzo, stabilnost) + spremi;
+  pregled cijele serije (npr. 50× T15s) s poređenjem i "outlier" komadima.
+- **Kontrolna lista po modelu** (portovi, očekivana oprema) koja se sama učita prema MTM/SKU.
+- **Direktan uvoz u interni sistem** (API/HTTP POST ili dijeljeni folder) — tek kad korisnik da format/API.
+- **BIOS ažuriranje i postavke** preko alata proizvođača (Lenovo Thin Installer, Dell Command | Configure, HP BCU) — samo uz potvrdu.
+- **Provjera ventilatora** (RPM gdje WMI proizvođača to daje) i baterije pod opterećenjem (pad napona).
+- **Test zvučnika mikrofonom** (automatsko mjerenje: pusti ton, snimi, provjeri kanale).
+- **Engleska verzija UI-a** (sav tekst je trenutno direktno u kodu, na bosanskom).
+- **Digitalni potpis exe-a** (manje SmartScreen/antivirus upozorenja).

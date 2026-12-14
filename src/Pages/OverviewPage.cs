@@ -5,7 +5,8 @@ class StatTile : Control
     public string Caption = "", Value = "", Sub = "";
     public Lvl Level = Lvl.Normal;
     public string Glyph = "";
-    readonly Font _icon = Theme.Icon(15f);
+    public Color Tint = Theme.Accent;
+    readonly Font _icon = Theme.Icon(14f);
     static Font _valueSmall;
     bool _hover;
 
@@ -63,14 +64,24 @@ class StatTile : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(_hover ? Theme.Hover : BackColor);
-        using (var p = new Pen(_hover || Focused ? Theme.Accent : Theme.Border)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-        if (Level != Lvl.Normal) using (var b = new SolidBrush(Theme.Fore(Level))) g.FillRectangle(b, 0, 0, Theme.S(4), Height);
-        int x = Theme.S(14);
+        g.Clear(Theme.EffectiveBack(this));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var rr = new RectangleF(1f, 0.5f, Width - 3f, Height - 3f);
+        using (var sp = Theme.Round(new RectangleF(rr.X, rr.Y + 1.5f, rr.Width, rr.Height), Theme.S(10)))
+        using (var sb = new SolidBrush(Color.FromArgb(_hover ? 26 : 12, 15, 23, 42))) g.FillPath(sb, sp);
+        using (var p = Theme.Round(rr, Theme.S(10)))
+        {
+            using (var b = new SolidBrush(_hover ? Color.FromArgb(250, 252, 255) : Color.White)) g.FillPath(b, p);
+            using (var pen = new Pen(_hover || Focused ? Theme.Mix(Theme.Accent, Color.White, 0.3) : Theme.Border)) g.DrawPath(pen, p);
+        }
+        if (Level != Lvl.Normal)
+            using (var lp = Theme.Round(new RectangleF(rr.X + Theme.S(1), rr.Y + Theme.S(14), Theme.S(4), rr.Height - Theme.S(28)), Theme.S(2)))
+            using (var b = new SolidBrush(Theme.Fore(Level))) g.FillPath(b, lp);
+        int x = Theme.S(16);
         if (Theme.HasIconFont)
         {
-            TextRenderer.DrawText(g, Glyph, _icon, new Rectangle(x, Theme.S(10), Theme.S(26), Theme.S(26)), Theme.Accent, TextFormatFlags.Left | TextFormatFlags.NoPadding);
-            x += Theme.S(34);
+            IconBadge.PaintBadge(g, new Rectangle(x, Theme.S(12), Theme.S(34), Theme.S(34)), Glyph, Tint, _icon);
+            x += Theme.S(44);
         }
         // naslov + "Detalji ›"
         string more = _hover ? "Detalji ›" : "›";
@@ -78,7 +89,7 @@ class StatTile : Control
         TextRenderer.DrawText(g, more, Theme.SmallBold, new Point(Width - moreW - Theme.S(10), Theme.S(10)), _hover ? Theme.Accent : Theme.Muted, TextFormatFlags.NoPadding);
         TextRenderer.DrawText(g, Fit(Caption.ToUpperInvariant(), Theme.SmallBold, Width - x - moreW - Theme.S(16)), Theme.SmallBold, new Point(x, Theme.S(10)), Theme.Muted, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
-        int textW = Width - x - Theme.S(10);
+        int textW = Width - x - Theme.S(14);
         if (textW < 20) return;
 
         // Vrijednost: normalni font -> manji font -> dva reda
@@ -215,109 +226,151 @@ class ComponentDetailsForm : Form
 
 class OverviewPage : Page
 {
-    readonly Label _name = Ui.Lbl("Iščitavam konfiguraciju…", new Font("Segoe UI", 18f, FontStyle.Bold));
-    readonly Label _sub = Ui.Lbl("", Theme.Base, Theme.Muted);
-    readonly Label _sub2 = Ui.Lbl("", Theme.Small, Theme.Muted);
+    readonly GradientPanel _hero = new() { From = Color.FromArgb(37, 99, 235), To = Color.FromArgb(109, 40, 217) };
+    readonly ScoreRing _ring = new();
+    readonly Spinner _spin = new() { Color = Color.White };
     readonly Dictionary<string, StatTile> _tiles = new();
     readonly ListView _warn = new() { View = View.Details, HeaderStyle = ColumnHeaderStyle.None, BorderStyle = BorderStyle.None, FullRowSelect = true, Font = Theme.Base, ShowItemToolTips = true };
-    readonly KvList _kv = new();
     readonly ToolTip _tip = new() { InitialDelay = 400, AutoPopDelay = 15000 };
+    readonly FlowLayoutPanel _heroBtns = Ui.Flow(false);
+    Label _warnTitle;
+    string _name = "Iščitavam konfiguraciju…", _scoreText = "", _scoreSub = "";
+    List<string> _chips = new() { "Ovo traje 5–20 sekundi (SMART, baterija, aktivacija…)" };
+
+    static readonly (string key, string cap, string glyph, Color tint)[] TileDefs =
+    {
+        ("cpu", "Procesor", G.Speed, Theme.Indigo), ("ram", "Memorija", G.Memory, Theme.Violet), ("disk", "Disk", G.Disk, Theme.Accent),
+        ("gpu", "Grafika", G.Video, Theme.Pink), ("screen", "Ekran", G.Monitor, Theme.Cyan), ("bat", "Baterija", G.Battery, Theme.Ok),
+        ("win", "Windows", G.Home, Theme.Accent), ("net", "Mreža", G.Wifi, Theme.Teal), ("dev", "Uređaji i portovi", G.Devices, Theme.Orange),
+        ("sec", "Sigurnost i vlasništvo", G.Lock, Theme.Fail), ("stab", "Stabilnost sistema", G.Health, Theme.Pink), ("tests", "Testovi", G.Checklist, Theme.Ok),
+    };
 
     public OverviewPage()
     {
-        // Zaglavlje
-        var head = new Card { Padding = new Padding(Theme.S(18), Theme.S(10), Theme.S(14), Theme.S(10)) };
-        _name.Location = new Point(Theme.S(16), Theme.S(8));
-        _sub.Location = new Point(Theme.S(18), Theme.S(48));
-        _sub2.Location = new Point(Theme.S(18), Theme.S(70));
-        var btns = Ui.Flow(false, FlowDirection.RightToLeft);
-        btns.AutoSize = true;
-        btns.Controls.Add(new UiButton("Kopiraj sažetak", BtnKind.Secondary, () => App.Copy(ReportBuilder.Summary(App.Hw))));
-        btns.Controls.Add(new UiButton("Kopiraj S/N", BtnKind.Secondary, () => App.Copy(App.Hw?.Get("Serial"))));
-        btns.Controls.Add(new UiButton("Kopiraj red za Excel", BtnKind.Secondary, () => App.Copy(ReportBuilder.TsvRow(App.Hw))));
-        head.Controls.Add(_name); head.Controls.Add(_sub); head.Controls.Add(_sub2); head.Controls.Add(btns);
-        head.Resize += (s, e) => btns.Location = new Point(head.Width - btns.Width - Theme.S(12), Theme.S(12));
+        // ---- Hero
+        _hero.Padding = new Padding(Theme.S(24), Theme.S(16), Theme.S(24), Theme.S(14));
+        _hero.Paint += PaintHero;
+        _ring.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _hero.Controls.Add(_ring);
+        _spin.Size = new Size(Theme.S(26), Theme.S(26));
+        _spin.Location = new Point(Theme.S(24), Theme.S(22));
+        _hero.Controls.Add(_spin);
+        _heroBtns.AutoSize = true;
+        _heroBtns.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _heroBtns.BackColor = Color.Transparent;
+        void HB(string t, string glyph, Action a) => _heroBtns.Controls.Add(new UiButton(t, BtnKind.Light, a) { Glyph = glyph, MinimumSize = new Size(Theme.S(60), Theme.S(32)), Radius = Theme.S(16) });
+        HB("Kopiraj S/N", G.Copy, () => App.Copy(App.Hw?.Get("Serial")));
+        HB("Red za Excel", G.Copy, () => { if (App.Hw != null) App.Copy(ReportBuilder.TsvRow(App.Hw)); });
+        HB("Sve informacije", G.Info, ShowAll);
+        HB("Garancija", G.Shield, () => Vendor.OpenWarranty(App.Hw));
+        HB("Drajveri proizvođača", G.Download, () => Vendor.OpenDrivers(App.Hw));
+        _hero.Controls.Add(_heroBtns);
+        _hero.Resize += (s, e) => LayoutHero();
 
-        // Pločice
-        var grid = new TableLayoutPanel { ColumnCount = 2, RowCount = 4, BackColor = Theme.Bg, Margin = Padding.Empty, Padding = Padding.Empty };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        // ---- Pločice 3 x 4
+        var grid = new TableLayoutPanel { ColumnCount = 3, RowCount = 4, BackColor = Theme.Bg, Margin = Padding.Empty, Padding = Padding.Empty };
+        for (int i = 0; i < 3; i++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         for (int i = 0; i < 4; i++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
-        grid.TabStop = false;
-        (string key, string cap, string glyph)[] tiles =
-        {
-            ("cpu", "Procesor", G.Speed), ("ram", "Memorija", G.Memory), ("disk", "Disk", G.Disk), ("gpu", "Grafika", G.Monitor),
-            ("screen", "Ekran", G.Laptop), ("bat", "Baterija", G.Battery), ("win", "Windows", G.Shield), ("wifi", "Bežično i ostalo", G.Wifi)
-        };
         int idx = 0;
-        foreach (var (key, cap, glyph) in tiles)
+        foreach (var (key, cap, glyph, tint) in TileDefs)
         {
-            var t = new StatTile { Caption = cap, Glyph = glyph, Dock = DockStyle.Fill };
+            var t = new StatTile { Caption = cap, Glyph = glyph, Tint = tint, Dock = DockStyle.Fill, Margin = new Padding(Theme.S(5)) };
             _tiles[key] = t;
             string k = key;
             t.Click += (s, e) => ShowDetails(k);
             _tip.SetToolTip(t, "Klikni za detalje");
-            grid.Controls.Add(t, idx % 2, idx / 2);
+            grid.Controls.Add(t, idx % 3, idx / 3);
             idx++;
         }
 
-        var warnCard = new Card("Upozorenja i napomene");
+        // ---- Upozorenja
+        var warnCard = new Card("Upozorenja i napomene", null, G.Warning) { HeadColor = Theme.Warn };
+        _warnTitle = warnCard.TitleLabel;
         _warn.Columns.Add("", Theme.S(600));
         _warn.Resize += (s, e) => { if (_warn.Columns.Count > 0) _warn.Columns[0].Width = Math.Max(100, _warn.ClientSize.Width - 4); };
-        _warn.DoubleClick += (s, e) => { if (_warn.SelectedItems.Count > 0) App.Copy(_warn.SelectedItems[0].Text); };
+        _warn.DoubleClick += (s, e) => { if (_warn.SelectedItems.Count > 0) App.Copy(_warn.SelectedItems[0].ToolTipText); };
         Ui.AddFill(warnCard, _warn);
 
-        var left = new Panel { BackColor = Theme.Bg };
-        Ui.AddFill(left, warnCard);
-        Ui.AddTop(left, grid, Theme.S(4 * 98));
-        Ui.AddTop(left, Ui.Gap(10));
+        Ui.AddFill(this, grid);
+        Ui.AddTop(this, _hero, Theme.S(152));
+        Ui.AddTop(this, Ui.Gap(10));
+        Ui.AddBottom(this, warnCard, Theme.S(168));
+        Ui.AddBottom(this, Ui.Gap(6));
+    }
 
-        var right = new Card("Sve informacije", "dvoklik = kopiraj vrijednost · desni klik = više opcija");
-        Ui.AddFill(right, _kv);
+    void LayoutHero()
+    {
+        _ring.Location = new Point(_hero.Width - _ring.Width - Theme.S(28), (_hero.Height - _ring.Height) / 2);
+        _heroBtns.Location = new Point(Theme.S(18), _hero.Height - _heroBtns.Height - Theme.S(12));
+        _heroBtns.MaximumSize = new Size(Math.Max(100, _ring.Left - Theme.S(30)), 0);
+        _hero.Invalidate();
+    }
 
-        var cols = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, BackColor = Theme.Bg };
-        cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
-        cols.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.S(12)));
-        cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
-        cols.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        left.Dock = DockStyle.Fill; left.Margin = Padding.Empty;
-        right.Dock = DockStyle.Fill; right.Margin = Padding.Empty;
-        cols.Controls.Add(left, 0, 0);
-        cols.Controls.Add(right, 2, 0);
-
-        Ui.AddFill(this, cols);
-        Ui.AddTop(this, head, Theme.S(98));
-        Ui.AddTop(this, Ui.Gap(12));
+    void PaintHero(object sender, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int x = Theme.S(24) + (_spin.Visible ? Theme.S(36) : 0);
+        int maxW = _ring.Left - x - Theme.S(30);
+        using (var nf = new Font("Segoe UI", 19f, FontStyle.Bold))
+            TextRenderer.DrawText(g, StatTile.Fit(_name, nf, maxW), nf, new Point(x, Theme.S(14)), Color.White, TextFormatFlags.NoPadding);
+        // "pilule" s podacima
+        int cx = Theme.S(24), cy = Theme.S(56);
+        foreach (var c in _chips)
+        {
+            var w = TextRenderer.MeasureText(c, Theme.SmallBold).Width + Theme.S(18);
+            if (cx + w > _ring.Left - Theme.S(24)) break;
+            var r = new Rectangle(cx, cy, w, Theme.S(24));
+            using (var p = Theme.Round(r, r.Height / 2f)) using (var b = new SolidBrush(Color.FromArgb(48, 255, 255, 255))) g.FillPath(b, p);
+            TextRenderer.DrawText(g, c, Theme.SmallBold, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            cx += w + Theme.S(6);
+        }
+        // tekst ispod prstena
+        if (_scoreSub.Length > 0)
+        {
+            var sw = TextRenderer.MeasureText(_scoreSub, Theme.Small).Width;
+            int rx = _ring.Left - sw - Theme.S(16);
+            TextRenderer.DrawText(g, _scoreText, Theme.H3, new Point(_ring.Left - TextRenderer.MeasureText(_scoreText, Theme.H3).Width - Theme.S(16), _ring.Top + Theme.S(28)), Color.White, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, _scoreSub, Theme.Small, new Point(rx, _ring.Top + Theme.S(54)), Color.FromArgb(220, 255, 255, 255), TextFormatFlags.NoPadding);
+        }
     }
 
     public void ShowLoading()
     {
-        if (App.Hw == null) { _name.Text = "Iščitavam konfiguraciju…"; _sub.Text = "Ovo traje 5–20 sekundi (SMART, baterija, aktivacija…)"; }
+        if (App.Hw != null) return;
+        _name = "Iščitavam konfiguraciju…";
+        _chips = new List<string> { "Ovo traje 5–20 sekundi (SMART, baterija, aktivacija, sigurnost…)" };
+        _spin.Visible = true;
+        _ring.Set(-1, "", Color.White);
+        _hero.Invalidate();
     }
+
+    public override void OnActivated() { if (App.Hw != null) UpdateTestsTile(); }
 
     public override void OnHwLoaded()
     {
         var h = App.Hw;
-        _name.Text = h.DisplayName;
-        var parts = new List<string>();
-        if (h.Get("ProductCode").Length > 0) parts.Add((h.Get("Manufacturer").ToUpperInvariant().Contains("LENOVO") ? "MTM " : "SKU ") + h.Get("ProductCode"));
-        parts.Add("S/N " + (h.Get("Serial").Length > 0 ? h.Get("Serial") : "?"));
-        parts.Add("BIOS " + h.Get("Bios") + (h.Get("BiosDate").Length > 0 ? " (" + h.Get("BiosDate") + ")" : ""));
-        _sub.Text = string.Join("   ·   ", parts);
-        _sub2.Text = $"{h.Get("BootMode")} · Secure Boot: {h.Get("SecureBoot")} · {h.Get("Tpm")}";
+        _spin.Visible = false;
+        _name = h.DisplayName;
+        _chips = new List<string>();
+        if (h.Get("ProductCode").Length > 0) _chips.Add((h.Get("Manufacturer").ToUpperInvariant().Contains("LENOVO") ? "MTM " : "SKU ") + h.Get("ProductCode"));
+        _chips.Add("S/N " + (h.Get("Serial").Length > 0 ? h.Get("Serial") : "?"));
+        if (h.Get("Bios").Length > 0) _chips.Add("BIOS " + h.Get("Bios") + (h.Get("BiosDate").Length > 0 ? " · " + h.Get("BiosDate") : ""));
+        _chips.Add(Join(" · ", h.Get("BootMode"), h.Get("SecureBoot").Length > 0 ? "Secure Boot " + h.Get("SecureBoot").ToLowerInvariant() : ""));
+        if (h.Get("Tpm").Length > 0) _chips.Add(h.Get("Tpm").Split('·')[0].Trim());
 
-        // Procesor: "Intel Core i5-8250U" + "4C/8T · 1.60 GHz · 8. generacija"
+        // Procesor
         string cpu = h.Get("Cpu");
         string cpuName = System.Text.RegularExpressions.Regex.Replace(cpu, @"\s*@.*$", "").Trim();
         string ghz = long.TryParse(h.Get("CpuBaseMHz"), out long mhz) && mhz > 0 ? (mhz / 1000.0).ToString("0.00") + " GHz" : "";
         _tiles["cpu"].Set(cpuName, Join(" · ", h.Get("CpuCores"), ghz, h.Get("CpuGen")));
         _tiles["ram"].Set(h.Get("Ram"), Join(" · ", h.Get("RamDetail"), h.Get("RamSlots").Length > 0 ? "slotovi " + h.Get("RamSlots") : ""));
 
+        // Disk
         var disks = h.Disks.Where(d => !d.External).ToList();
         var dl = disks.Count == 0 ? Lvl.Warn : disks.Any(d => d.Health.Verdict == Lvl.Bad) ? Lvl.Bad : disks.Any(d => d.Health.Verdict == Lvl.Warn) ? Lvl.Warn : disks.All(d => d.Health.Verdict == Lvl.Good) ? Lvl.Good : Lvl.Normal;
-        // "2× 256 GB NVMe SSD" ili "512 GB NVMe SSD + 1 TB HDD"
         string diskVal = disks.Count == 0 ? "Nema diska" : string.Join(" + ", disks.GroupBy(d => Ui.FmtDisk(d.Size) + " " + DiskKind(d))
-            .Select(g => (g.Count() > 1 ? g.Count() + "× " : "") + g.Key));
+            .Select(gr => (gr.Count() > 1 ? gr.Count() + "× " : "") + gr.Key));
         bool sameSize = disks.Select(d => Ui.FmtDisk(d.Size)).Distinct().Count() <= 1;
         string Health(DiskData d) => Join(" ", d.Health.VerdictText, d.Health.LifeLeft != null ? d.Health.LifeLeft + " %" : "");
         string diskSub = disks.Count == 0 ? "Nije pronađen unutrašnji disk"
@@ -338,31 +391,101 @@ class OverviewPage : Page
         _tiles["bat"].Set(h.Batteries.Count == 0 ? "Nema baterije" : "Zdravlje " + h.Get("BatteryHealth"), batSub, bl);
 
         string act = h.Get("Activation");
-        _tiles["win"].Set(h.Get("WindowsShort"), Join(" · ", act, h.Get("OemKey").Length > 0 ? "OEM ključ u BIOS-u" : ""), act == "Aktiviran" ? Lvl.Good : act == "Nepoznato" ? Lvl.Normal : Lvl.Warn);
+        _tiles["win"].Set(h.Get("WindowsShort"), Join(" · ", act, h.Get("OemKey").Length > 0 ? "OEM ključ u BIOS-u" : "", h.Get("LastUpdate").Length > 0 ? "ažurirano " + h.Get("LastUpdate") : ""),
+            act == "Aktiviran" ? Lvl.Good : act == "Nepoznato" ? Lvl.Normal : Lvl.Warn);
 
-        var extras = new List<string>();
-        if (h.Get("Bluetooth") != "Nema") extras.Add("Bluetooth");
-        if (h.Cameras.Count > 0) extras.Add("kamera");
-        if (h.Get("Fingerprint") == "Da") extras.Add("otisak prsta");
-        if (h.Get("CardReader") == "Da") extras.Add("SD čitač");
-        if (h.Get("Wwan").Length > 0) extras.Add("LTE");
-        if (h.Get("Thunderbolt") == "Da") extras.Add("Thunderbolt");
-        if (h.Get("SmartCard") == "Da") extras.Add("Smart card");
-        _tiles["wifi"].Set(h.WifiAdapters.Count > 0 ? h.WifiAdapters[0] : "Nema WiFi adaptera", string.Join(" · ", extras), h.WifiAdapters.Count > 0 ? Lvl.Normal : Lvl.Warn);
-        foreach (var kv in _tiles) _tip.SetToolTip(kv.Value, (kv.Value.Value + "\n" + kv.Value.Sub).Trim() + "\n\nKlikni za detalje");
+        // Mreža
+        var netSub = new List<string>();
+        if (h.Get("Lan") != "Nema" && h.Get("Lan").Length > 0) netSub.Add("LAN " + h.Get("Lan").Split('+')[0].Trim());
+        netSub.Add(h.Get("Bluetooth") != "Nema" ? "Bluetooth" : "bez Bluetootha");
+        if (h.Get("Wwan").Length > 0) netSub.Add("LTE");
+        _tiles["net"].Set(h.WifiAdapters.Count > 0 ? h.WifiAdapters[0] : "Nema WiFi adaptera", string.Join(" · ", netSub), h.WifiAdapters.Count > 0 ? Lvl.Normal : Lvl.Warn);
 
+        // Uređaji
+        var dev = new List<string>();
+        dev.Add(h.Cameras.Count > 0 ? (h.Cameras.Any(c => c.ToLowerInvariant().Contains("ir")) ? "kamera + IR" : "kamera") : "bez kamere");
+        if (h.Get("Fingerprint") == "Da") dev.Add("otisak prsta");
+        if (h.Get("CardReader") == "Da") dev.Add("SD čitač");
+        if (h.Get("Thunderbolt") == "Da") dev.Add("Thunderbolt");
+        if (h.Get("SmartCard") == "Da") dev.Add("Smart card");
+        if (h.Get("Touch") == "Da") dev.Add("touchscreen");
+        int probs = h.ProblemDevices.Count(p => !p.EndsWith("onemogućen"));
+        _tiles["dev"].Set(probs > 0 ? $"{probs} uređaj(a) bez drajvera" : "Svi drajveri instalirani", string.Join(" · ", dev), probs > 0 ? Lvl.Warn : Lvl.Good);
+
+        // Sigurnost
+        var secIssues = new List<string>();
+        if (h.Get("BiosPassword").StartsWith("Da")) secIssues.Add("BIOS lozinka");
+        if (h.Get("Autopilot").StartsWith("Da")) secIssues.Add("Autopilot");
+        if (h.Get("Mdm").StartsWith("Da")) secIssues.Add("MDM/Intune");
+        if (h.Get("AzureAd").StartsWith("Da")) secIssues.Add("Entra ID");
+        if (h.Get("Computrace").StartsWith("Aktivan")) secIssues.Add("Computrace");
+        if (h.Get("BitLocker").StartsWith("Uključen")) secIssues.Add("BitLocker");
+        bool secBad = h.Get("BiosPassword").StartsWith("Da") || h.Get("Autopilot").StartsWith("Da") || h.Get("Computrace").StartsWith("Aktivan");
+        _tiles["sec"].Set(secIssues.Count == 0 ? "Bez zaključavanja" : string.Join(", ", secIssues),
+            Join(" · ", "BIOS lozinka: " + Or(h.Get("BiosPassword"), "?"), "Autopilot: " + Or(h.Get("Autopilot"), "?"), "BitLocker: " + Or(h.Get("BitLocker"), "?")),
+            secIssues.Count == 0 ? Lvl.Good : secBad ? Lvl.Bad : Lvl.Warn);
+
+        // Stabilnost
+        int.TryParse(h.Get("Bsod"), out int bsod); int.TryParse(h.Get("Whea"), out int whea);
+        int.TryParse(h.Get("UnexpectedShutdowns"), out int ush); int.TryParse(h.Get("DiskErrors"), out int derr);
+        bool stabKnown = h.Get("Bsod").Length > 0;
+        _tiles["stab"].Set(!stabKnown ? "Nije provjereno" : bsod == 0 && whea == 0 && derr == 0 ? "Bez padova sistema" : $"{bsod} BSOD · {whea} WHEA · {derr} greš. diska",
+            stabKnown ? $"zadnjih 60 dana · neočekivana gašenja: {ush}" : "",
+            !stabKnown ? Lvl.Normal : bsod > 2 || whea > 0 || derr > 0 ? Lvl.Bad : bsod > 0 || ush > 3 ? Lvl.Warn : Lvl.Good);
+
+        UpdateTestsTile();
+
+        // Upozorenja
         _warn.BeginUpdate();
         _warn.Items.Clear();
         foreach (var (lvl, text) in h.Warnings.OrderBy(w => w.lvl == Lvl.Bad ? 0 : 1))
             _warn.Items.Add(new ListViewItem((lvl == Lvl.Bad ? "✖  " : "⚠  ") + text) { ForeColor = Theme.Fore(lvl), ToolTipText = text });
         if (h.Warnings.Count == 0) _warn.Items.Add(new ListViewItem("✔  Nema upozorenja – sve izgleda ispravno.") { ForeColor = Theme.Ok });
         _warn.EndUpdate();
+        if (_warnTitle != null) _warnTitle.Text = h.Warnings.Count > 0 ? $"Upozorenja i napomene ({h.Warnings.Count})" : "Upozorenja i napomene";
 
-        _kv.SetSections(h.Sections);
+        foreach (var kv in _tiles) _tip.SetToolTip(kv.Value, (kv.Value.Value + "\n" + kv.Value.Sub).Trim() + "\n\nKlikni za detalje");
         App.Main?.SetSubtitle(this, $"Iščitano {h.Collected:dd.MM.yyyy HH:mm:ss}" + (h.IsAdmin ? "" : "  ·  bez admin prava (dio podataka nedostupan)"));
-        foreach (var t in _tiles.Values) t.Invalidate();
+        LayoutHero();
     }
 
+    void UpdateTestsTile()
+    {
+        var all = App.Results.Tests.ToList();
+        int done = all.Count(t => t.Status != TStatus.None), fail = all.Count(t => t.Status == TStatus.Fail);
+        _tiles["tests"].Set($"{done} / {all.Count} urađeno", fail > 0 ? "Neispravno: " + string.Join(", ", all.Where(t => t.Status == TStatus.Fail).Select(t => t.Name)) : done == 0 ? "Pokrenite čarobnjak na stranici Testovi" : "Bez neispravnih",
+            fail > 0 ? Lvl.Bad : done == all.Count ? Lvl.Good : Lvl.Normal);
+        if (App.Hw == null) return;
+        var (score, label, color) = Score(App.Hw);
+        _ring.Set(score, label, color);
+        _scoreText = "Stanje uređaja";
+        int warns = App.Hw.Warnings.Count;
+        _scoreSub = (warns > 0 ? warns + " upozorenja" : "bez upozorenja") + $" · testovi {done}/{all.Count}";
+        _hero.Invalidate();
+    }
+
+    /// <summary>Ukupna ocjena uređaja 0–100 (baterija, disk, upozorenja, testovi).</summary>
+    public static (int, string, Color) Score(HwInfo h)
+    {
+        double s = 100;
+        if (h.Batteries.Count == 0) s -= 20;
+        else if (int.TryParse(h.Get("BatteryHealthNum"), out int b) && b < 85) s -= Math.Min(30, (85 - b) * 0.6);
+        foreach (var d in h.Disks.Where(d => !d.External))
+        {
+            if (d.Health.Verdict == Lvl.Bad) s -= 30;
+            else if (d.Health.Verdict == Lvl.Warn) s -= 12;
+            if (d.Health.LifeLeft != null && d.Health.LifeLeft < 80) s -= Math.Min(10, (80 - d.Health.LifeLeft.Value) / 4.0);
+        }
+        foreach (var (lvl, _) in h.Warnings)
+            s -= lvl == Lvl.Bad ? 8 : lvl == Lvl.Warn ? 2.5 : 0;
+        s -= App.Results.All.Count(r => r.Status == TStatus.Fail) * 7;
+        int v = (int)Math.Round(Math.Max(0, Math.Min(100, s)));
+        string label = v >= 90 ? "ODLIČNO" : v >= 75 ? "DOBRO" : v >= 55 ? "PROSJEČNO" : "LOŠE";
+        var c = v >= 75 ? Color.FromArgb(134, 239, 172) : v >= 55 ? Color.FromArgb(253, 224, 71) : Color.FromArgb(252, 165, 165);
+        return (v, label, c);
+    }
+
+    static string Or(string a, string b) => string.IsNullOrWhiteSpace(a) ? b : a;
     static string Join(string sep, params string[] parts) => string.Join(sep, parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
 
     /// <summary>"PC SN520 NVMe WDC 256GB" -> "WDC PC SN520" (bez kapaciteta i NVMe/SSD oznaka).</summary>
@@ -386,7 +509,6 @@ class OverviewPage : Page
 
     static string GpuSub(HwInfo h)
     {
-        // VRAM / drajver prvog GPU-a iz sekcije "Grafika"
         var sec = h.Sections.FirstOrDefault(x => x.Title == "Grafika");
         if (sec == null) return "";
         var drv = sec.Items.FirstOrDefault(i => i.K.Trim() == "drajver")?.V ?? "";
@@ -397,9 +519,17 @@ class OverviewPage : Page
     static IEnumerable<InfoSection> Sec(HwInfo h, params string[] titles)
         => h == null ? Enumerable.Empty<InfoSection>() : titles.SelectMany(t => h.Sections.Where(x => x.Title.StartsWith(t, StringComparison.OrdinalIgnoreCase)));
 
+    void ShowAll()
+    {
+        if (App.Hw == null) return;
+        Open("Sve informacije", G.Info, App.Hw.DisplayName, "S/N " + App.Hw.Get("Serial"), Lvl.Normal, App.Hw.Sections,
+            new (string, Action)[] { ("Spremi izvještaj", () => App.Main.QuickSave()) });
+    }
+
     void ShowDetails(string key)
     {
         var h = App.Hw;
+        if (key == "tests") { App.Main.GoTo<TestsPage>(); return; }
         var t = _tiles[key];
         IEnumerable<InfoSection> secs;
         (string, Action)[] acts;
@@ -415,11 +545,11 @@ class OverviewPage : Page
                 break;
             case "disk":
                 secs = Sec(h, "Diskovi");
-                acts = new (string, Action)[] { ("Disk i SMART (atributi, test brzine)", () => App.Main.GoTo<DiskPage>()), ("Upravljanje diskovima", () => App.Launch("diskmgmt.msc")) };
+                acts = new (string, Action)[] { ("Disk i SMART (atributi, testovi)", () => App.Main.GoTo<DiskPage>()), ("Upravljanje diskovima", () => App.Launch("diskmgmt.msc")) };
                 break;
             case "gpu":
                 secs = Sec(h, "Grafika");
-                acts = new (string, Action)[] { ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")), ("DirectX dijagnostika", () => App.Launch("dxdiag.exe")) };
+                acts = new (string, Action)[] { ("GPU stres test", () => App.Main.GoTo<PerfPage>()), ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")), ("DirectX dijagnostika", () => App.Launch("dxdiag.exe")) };
                 break;
             case "screen":
                 secs = Sec(h, "Ekran");
@@ -433,17 +563,66 @@ class OverviewPage : Page
                 secs = Sec(h, "Windows", "Sistem");
                 acts = new (string, Action)[] { ("Aktivacija", () => App.Launch("ms-settings:activation")), ("Windows Update", () => App.Launch("ms-settings:windowsupdate")) };
                 break;
-            default:
-                secs = Sec(h, "Mreža", "Ostali uređaji", "Zvuk");
+            case "net":
+                secs = Sec(h, "Mreža");
                 acts = new (string, Action)[] { ("Stranica Mreža", () => App.Main.GoTo<NetworkPage>()), ("Test WiFi i Bluetooth", () => App.Main.OpenTest("wireless")) };
                 break;
+            case "dev":
+                secs = Sec(h, "Ostali uređaji", "Uređaji s problemima", "Zvuk");
+                acts = new (string, Action)[] { ("Test portova", () => App.Main.OpenTest("ports")), ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")) };
+                break;
+            case "sec":
+                secs = Sec(h, "Sigurnost");
+                acts = new (string, Action)[] { ("Restart u BIOS", () => App.Main.GoTo<ToolsPage>()), ("Postavke naloga", () => App.Launch("ms-settings:workplace")) };
+                break;
+            default:
+                secs = Sec(h, "Stabilnost");
+                acts = new (string, Action)[] { ("Monitor pouzdanosti", () => App.Launch("perfmon.exe", "/rel")), ("Preglednik događaja", () => App.Launch("eventvwr.msc")) };
+                break;
         }
+        Open(t.Caption, t.Glyph, t.Value, t.Sub, t.Level, secs, acts);
+    }
+
+    static void Open(string title, string glyph, string value, string sub, Lvl lvl, IEnumerable<InfoSection> secs, (string, Action)[] acts)
+    {
         Action next;
-        using (var f = new ComponentDetailsForm(t.Caption, t.Glyph, t.Value, t.Sub, t.Level, secs, acts))
+        using (var f = new ComponentDetailsForm(title, glyph, value, sub, lvl, secs, acts))
         {
             f.ShowDialog(App.Main);
             next = f.Pending;
         }
         next?.Invoke();
+    }
+}
+
+/// <summary>Linkovi proizvođača (garancija, drajveri) po serijskom broju.</summary>
+static class Vendor
+{
+    static string Mfg(HwInfo h) => HwInfo.ShortMfg(h?.Get("Manufacturer"));
+
+    public static void OpenWarranty(HwInfo h)
+    {
+        if (h == null) return;
+        string sn = Uri.EscapeDataString(h.Get("Serial"));
+        switch (Mfg(h))
+        {
+            case "Lenovo": App.Launch($"https://pcsupport.lenovo.com/products/{sn}/warranty"); break;
+            case "Dell": App.Launch($"https://www.dell.com/support/home/product-support/servicetag/{sn}/overview"); break;
+            case "HP": App.Copy(h.Get("Serial")); App.Launch("https://support.hp.com/check-warranty"); App.Main?.Toast("S/N je kopiran – zalijepite ga na HP stranici (Ctrl+V)."); break;
+            default: App.Launch("https://www.google.com/search?q=" + Uri.EscapeDataString(h.DisplayName + " " + h.Get("Serial") + " warranty")); break;
+        }
+    }
+
+    public static void OpenDrivers(HwInfo h)
+    {
+        if (h == null) return;
+        string sn = Uri.EscapeDataString(h.Get("Serial"));
+        switch (Mfg(h))
+        {
+            case "Lenovo": App.Launch($"https://pcsupport.lenovo.com/products/{sn}/downloads/driver-list"); break;
+            case "Dell": App.Launch($"https://www.dell.com/support/home/product-support/servicetag/{sn}/drivers"); break;
+            case "HP": App.Launch("https://support.hp.com/drivers"); break;
+            default: App.Launch("https://www.google.com/search?q=" + Uri.EscapeDataString(h.DisplayName + " drivers")); break;
+        }
     }
 }

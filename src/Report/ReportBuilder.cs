@@ -45,6 +45,10 @@ static class ReportBuilder
         A("Aktivacija", hw?.Get("Activation"));
         A("OEM ključ (BIOS)", hw?.Get("OemKey"));
         A("BitLocker", hw?.Get("BitLocker"));
+        A("BIOS lozinka", hw?.Get("BiosPassword"));
+        A("Autopilot / MDM", string.Join("; ", new[] { hw?.Get("Autopilot"), hw?.Get("Mdm"), hw?.Get("AzureAd") }.Where(x => x?.StartsWith("Da") == true)).Replace("Da – ", "") is var am && am.Length > 0 ? am : (hw?.Get("Autopilot").Length > 0 ? "Ne" : ""));
+        A("Computrace", hw?.Get("Computrace"));
+        A("Stabilnost (60 d)", hw == null || hw.Get("Bsod").Length == 0 ? "" : $"BSOD {hw.Get("Bsod")}, WHEA {hw.Get("Whea")}, gašenja {hw.Get("UnexpectedShutdowns")}, greške diska {hw.Get("DiskErrors")}");
         foreach (var t in App.Results.Tests) A("Test: " + t.Name, TestResults.Short(t.Status) + (t.Note.Length > 0 ? " (" + t.Note + ")" : ""));
         A("Ručne provjere", string.Join(", ", App.Results.Manual.Where(x => x.Status != TStatus.None).Select(x => x.Name + ": " + TestResults.Short(x.Status) + (x.Note.Length > 0 ? " (" + x.Note + ")" : ""))));
         A("Upozorenja", hw?.Get("Warnings"));

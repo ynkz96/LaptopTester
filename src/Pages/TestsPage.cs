@@ -4,7 +4,13 @@ class TestCard : Control
 {
     public readonly TestDef Def;
     readonly UiButton _run;
-    readonly Font _icon = Theme.Icon(20f);
+    readonly Font _icon = Theme.Icon(15f);
+    static Color CardColor(string key) => key switch
+    {
+        "keyboard" => Theme.Indigo, "display" => Theme.Cyan, "speakers" => Theme.Pink, "mic" => Theme.Violet, "touchpad" => Theme.Teal,
+        "camera" => Theme.Orange, "ports" => Theme.Accent, "battery" => Theme.Ok, "wireless" => Theme.Cyan, "disk" => Theme.Indigo,
+        "cpu" => Theme.Fail, "ram" => Theme.Violet, "gpu" => Theme.Pink, _ => Theme.Accent
+    };
     bool _hover;
 
     public TestCard(TestDef def, Action run)
@@ -48,13 +54,14 @@ class TestCard : Control
             g.DrawPath(pen, p);
         }
         int x = Theme.S(14);
+        var tint = r.Status == TStatus.Pass ? Theme.Ok : r.Status == TStatus.Fail ? Theme.Fail : CardColor(Def.Key);
         if (Theme.HasIconFont)
         {
-            TextRenderer.DrawText(g, Def.Glyph, _icon, new Point(x, Theme.S(14)), Theme.Accent, TextFormatFlags.NoPadding);
-            x += Theme.S(40);
+            IconBadge.PaintBadge(g, new Rectangle(x, Theme.S(12), Theme.S(36), Theme.S(36)), Def.Glyph, tint, _icon);
+            x += Theme.S(46);
         }
-        TextRenderer.DrawText(g, Def.Name, Theme.H3, new Point(x, Theme.S(14)), Theme.Text);
-        TextRenderer.DrawText(g, Def.Desc, Theme.Small, new Rectangle(Theme.S(14), Theme.S(50), Width - Theme.S(28), Theme.S(36)), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, Def.Name, Theme.H3, new Point(x, Theme.S(20)), Theme.Text);
+        TextRenderer.DrawText(g, Def.Desc, Theme.Small, new Rectangle(Theme.S(14), Theme.S(54), Width - Theme.S(28), Theme.S(33)), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
         // status pilula
         string st = TestResults.Text(r.Status);
         var lvl = TestResults.Level(r.Status);
@@ -238,7 +245,7 @@ class TestsPage : Page
         switch (key)
         {
             case "disk": App.Main.Navigate(App.Main.Disk); return;
-            case "cpu": case "ram": App.Main.GoTo<PerfPage>(); return;
+            case "cpu": case "ram": case "gpu": App.Main.GoTo<PerfPage>(); return;
         }
         using var f = CreateForm(key);
         if (f == null) return;

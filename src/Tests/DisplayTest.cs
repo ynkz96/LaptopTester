@@ -196,7 +196,12 @@ class DisplayTestForm : TestFormBase
         if (_screens.Items.Count > 0) _screens.SelectedIndex = Array.IndexOf(Screen.AllScreens, Screen.FromControl(App.Main ?? (Control)this));
         if (_screens.SelectedIndex < 0 && _screens.Items.Count > 0) _screens.SelectedIndex = 0;
         var cflow = Ui.Flow(true, FlowDirection.TopDown);
-        cflow.Controls.Add(big); cflow.Controls.Add(row);
+        var extra = Ui.Flow(); extra.AutoSize = true;
+        Screen Scr() => Screen.AllScreens.ElementAtOrDefault(Math.Max(0, _screens.SelectedIndex)) ?? Screen.PrimaryScreen;
+        extra.Controls.Add(new UiButton("Test odziva (ghosting)", BtnKind.Secondary, () => { using var f = new MotionTestForm(Scr()); f.ShowDialog(this); }));
+        extra.Controls.Add(new UiButton("Popravak piksela", BtnKind.Secondary, () => PixelFixerForm.Run(Scr(), this)));
+        extra.Margin = new Padding(0, Theme.S(6), 0, 0);
+        cflow.Controls.Add(big); cflow.Controls.Add(row); cflow.Controls.Add(extra);
         Ui.AddFill(colors, cflow);
 
         var br = new Card("2. Svjetlina");
@@ -221,7 +226,7 @@ class DisplayTestForm : TestFormBase
 
         var left = new Panel();
         Ui.AddFill(left, br);
-        Ui.AddTop(left, colors, Theme.S(150));
+        Ui.AddTop(left, colors, Theme.S(200));
         Ui.AddTop(left, Ui.Gap(10));
         Ui.AddFill(Body, info);
         Ui.AddLeft(Body, left, Theme.S(420));

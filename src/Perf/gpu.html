@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="bs">
+<head>
+<meta charset="utf-8">
+<title>LaptopTester – test grafike</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b1020;color:#e2e8f0;font:14px "Segoe UI",system-ui,sans-serif;overflow:hidden}
+  canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
+  #hud{position:fixed;left:16px;top:14px;min-width:330px;max-width:460px;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.25);
+       padding:12px 16px 14px;border-radius:12px;line-height:1.45;backdrop-filter:blur(6px)}
+  #hud .t{font-size:18px;font-weight:600;color:#fff}
+  #ph{color:#93c5fd;font-weight:600;margin-top:2px}
+  #st{color:#cbd5e1;font-size:13px;white-space:pre-line}
+  #ren{color:#94a3b8;font-size:12px;margin-top:4px}
+  .bar{height:6px;background:rgba(148,163,184,.25);border-radius:3px;margin-top:8px;overflow:hidden}
+  #bar{height:100%;width:0;background:linear-gradient(90deg,#2563eb,#7c3aed);transition:width .3s}
+  #note{color:#94a3b8;font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="t" id="title">Test grafike</div>
+  <div id="ph">Priprema…</div>
+  <div id="st"></div>
+  <div id="ren"></div>
+  <div class="bar"><div id="bar"></div></div>
+  <div id="note">Ne minimizirajte i ne zatvarajte ovaj prozor – zatvoriće se sam kad test završi.</div>
+</div>
+<script>
+'use strict';
+const Q = new URLSearchParams(location.search);
+const DUR = Math.max(5, +(Q.get('dur') || 60));
+const VRAM = Math.max(0, +(Q.get('vram') || 0));
+const TOK = Q.get('t') || '';
+document.getElementById('title').textContent = Q.get('title') || 'Test grafike';
+const $ = id => document.getElementById(id);
+
+const res = { renderer: '', vendor: '', api: '', software: 0, score: -1, scoreStart: -1, scoreEnd: -1, sustained: -1, k: 0, w: 0, h: 0,
+  passMs: -1, hashChecks: 0, hashErrors: 0, vramMB: 0, vramErrors: 0, lost: 0, lostIn: '', error: '', series: '', seconds: 0 };
+let done = false, lost = false, lastPost = 0;
+
+function enc(o) { return Object.keys(o).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&'); }
+function post(path, o) {
+  try { return fetch(path + '?t=' + encodeURIComponent(TOK), { method: 'POST', body: enc(o), keepalive: true,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}); } catch (e) { return Promise.resolve(); }
+}
+function progress(phase, frac, text, force) {
+  $('ph').textContent = phase; $('st').textContent = text; $('bar').style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%';
+  const now = performance.now();
+  if (force || now - lastPost > 900) { lastPost = now; post('/p', { phase: phase, frac: frac.toFixed(3), text: text }); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- WebGL
+const cv = $('c');
+function fit() { cv.width = Math.max(320, Math.floor(innerWidth * devicePixelRatio)); cv.height = Math.max(200, Math.floor(innerHeight * devicePixelRatio)); }
+fit(); addEventListener('resize', fit);
+const attrs = { powerPreference: 'high-performance', antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: false };
+let gl = null, gl2 = false;
+try { gl = cv.getContext('webgl2', attrs); gl2 = !!gl; } catch (e) {}
+if (!gl) { try { gl = cv.getContext('webgl', attrs) || cv.getContext('experimental-webgl', attrs); } catch (e) {} }
+cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; res.lost = 1; }, false);
+
+function finish(err) {
+  if (done) return; done = true;
+  if (err) res.error = String(err);
+  progress(res.error ? 'Greška' : 'Završeno', 1, res.error ? res.error : 'Rezultati su poslani programu LaptopTester.', true);
+  post('/done', res).then(() => setTimeout(() => { try { window.close(); } catch (e) {} }, 400));
+}
+window.addEventListener('error', e => { if (!done) finish('JS greška: ' + (e.message || e)); });
+
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error('Link: ' + gl.getProgramInfoLog(p));
+  return p;
+}
+const VS = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
+function heavyFS(iter) { return `precision highp float;
+uniform vec2 uRes; uniform float uT;
+#define ITER ${iter}
+void main(){
+  vec2 uv = (gl_FragCoord.xy * 2.0 - uRes) / uRes.y;
+  vec2 p = uv * 1.6; vec3 col = vec3(0.0);
+  for (int i = 0; i < ITER; i++) {
+    float fi = float(i);
+    float a = 0.35 + fi * 0.013 + uT * 0.05;
+    float c = cos(a), s = sin(a);
+    p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+    p += 0.35 * sin(p.yx * 2.7 + vec2(uT * 0.7, fi * 0.11));
+    p *= 0.985;
+    col += 0.5 + 0.5 * cos(vec3(3.5, 4.1, 5.0) + length(p) * 1.9 + fi * 0.035 + uT * 0.3);
+  }
+  col /= float(ITER);
+  col = pow(col, vec3(2.1)) * vec3(0.95, 1.05, 1.5);
+  gl_FragColor = vec4(col, 1.0);
+}`; }
+const BLIT = `precision mediump float; uniform sampler2D tx; uniform vec2 uRes;
+void main(){ vec2 q = gl_FragCoord.xy / uRes; vec3 c = texture2D(tx, q).rgb; float v = smoothstep(1.25, 0.35, length(q - 0.5) * 1.6); gl_FragColor = vec4(c * (0.55 + 0.45 * v), 1.0); }`;
+
+function makeTarget(w, h) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { t, f, w, h };
+}
+
+// ---------------------------------------------------------------- VRAM test (WebGL 2)
+async function vramTest(mb) {
+  const S = 2048, n = Math.max(1, Math.floor(mb / 16));
+  const pat = new Uint32Array(S * S), pat8 = new Uint8Array(pat.buffer);
+  const rb = new Uint8Array(S * S * 4), rb32 = new Uint32Array(rb.buffer);
+  const texs = []; const fb = gl.createFramebuffer();
+  const fill = seed => { let x = (seed >>> 0) || 1; for (let i = 0; i < pat.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; pat[i] = x >>> 0; } };
+  const seedOf = (pass, i) => (pass + 1) * 2654435761 + i * 40503 + 7;
+  let errors = 0;
+  for (let pass = 0; pass < 2 && !lost; pass++) {
+    const cnt = pass === 0 ? n : texs.length;
+    for (let i = 0; i < cnt && !lost; i++) {
+      if (pass === 0) {
+        while (gl.getError() !== gl.NO_ERROR) {}
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, S, S);
+        if (gl.getError() !== gl.NO_ERROR) { gl.deleteTexture(t); break; }
+        texs.push(t);
+      }
+      fill(seedOf(pass, i));
+      gl.bindTexture(gl.TEXTURE_2D, texs[i]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, pat8);
+      progress('Grafička memorija (VRAM)', (pass * 2 * cnt + i) / (4 * Math.max(1, cnt)), `Prolaz ${pass + 1}/2 · upis ${((i + 1) * 16)} MB · greške: ${errors}`);
+      if ((i & 1) === 1) await sleep(0);
+    }
+    if (lost) break;
+    gl.finish();
+    for (let i = 0; i < texs.length && !lost; i++) {
+      fill(seedOf(pass, i));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texs[i], 0);
+      gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, rb);
+      let e = 0; for (let j = 0; j < rb32.length; j++) if (rb32[j] !== pat[j]) e++;
+      errors += e;
+      progress('Grafička memorija (VRAM)', (pass * 2 * texs.length + texs.length + i) / (4 * Math.max(1, texs.length)), `Prolaz ${pass + 1}/2 · provjera ${((i + 1) * 16)} MB · greške: ${errors}`);
+      if ((i & 1) === 1) await sleep(0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  res.vramMB = texs.length * 16; res.vramErrors = errors;
+  for (const t of texs) gl.deleteTexture(t);
+  gl.deleteFramebuffer(fb);
+  if (lost) res.lostIn = 'vram';
+}
+
+// ---------------------------------------------------------------- benchmark + stres
+function fnv(buf) { let h = 2166136261 >>> 0; for (let i = 0; i < buf.length; i++) { h ^= buf[i]; h = Math.imul(h, 16777619) >>> 0; } return h; }
+
+async function main() {
+  if (!gl) { finish('WebGL nije dostupan – 3D ubrzanje ne radi (drajver nije instaliran, grafika na crnoj listi ili je ubrzanje isključeno).'); return; }
+  let ren = '', ven = '';
+  try { const ext = gl.getExtension('WEBGL_debug_renderer_info'); if (ext) { ren = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL); ven = gl.getParameter(ext.UNMASKED_VENDOR_WEBGL); } } catch (e) {}
+  if (!ren) ren = gl.getParameter(gl.RENDERER) || ''; if (!ven) ven = gl.getParameter(gl.VENDOR) || '';
+  res.renderer = ren; res.vendor = ven; res.api = gl2 ? 'WebGL 2' : 'WebGL 1';
+  res.software = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(ren) ? 1 : 0;
+  $('ren').textContent = ren + ' · ' + res.api;
+  post('/p', { phase: 'start', frac: 0, text: 'Grafika: ' + ren, renderer: ren, api: res.api });
+
+  if (VRAM > 0 && gl2) { await vramTest(VRAM); if (lost) { finish(); return; } }
+
+  const ITER = res.software ? 24 : 160;
+  const W = res.software ? 480 : 1280, H = res.software ? 270 : 720;
+  res.w = W; res.h = H;
+  const heavy = program(VS, heavyFS(ITER)), blit = program(VS, BLIT);
+  const uResH = gl.getUniformLocation(heavy, 'uRes'), uTH = gl.getUniformLocation(heavy, 'uT');
+  const uResB = gl.getUniformLocation(blit, 'uRes'), uTxB = gl.getUniformLocation(blit, 'tx');
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const big = makeTarget(W, H), small = makeTarget(256, 256);
+  const px = new Uint8Array(4), hb = new Uint8Array(256 * 256 * 4);
+
+  const hashFrame = () => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, small.f); gl.viewport(0, 0, 256, 256); gl.useProgram(heavy);
+    gl.uniform2f(uResH, 256, 256); gl.uniform1f(uTH, 1.2345); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, hb);
+    return fnv(hb);
+  };
+  const ref = hashFrame();
+  if (hashFrame() !== ref) res.hashErrors++;
+  res.hashChecks = 1;
+
+  const WARM = 4, TARGET_MS = 45;
+  let K = 1, t0 = performance.now(), secStart = t0, secPasses = 0, secMs = 0, lastHash = t0;
+  const perSec = [];
+  await new Promise(resolve => {
+    function frame() {
+      if (lost) { res.lostIn = res.lostIn || 'stress'; resolve(); return; }
+      const now = performance.now(), el = (now - t0) / 1000;
+      if (el >= WARM + DUR) { resolve(); return; }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, big.f); gl.viewport(0, 0, W, H); gl.useProgram(heavy); gl.uniform2f(uResH, W, H);
+      const s = performance.now();
+      for (let i = 0; i < K; i++) { gl.uniform1f(uTH, el + i * 0.004); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);      // čeka da GPU završi → precizno vrijeme
+      const e = Math.max(0.05, performance.now() - s);
+      if (el < WARM) K = Math.max(1, Math.min(256, Math.round(K * 0.6 + 0.4 * K * TARGET_MS / e)));
+      else { secPasses += K; secMs += e; }
+      // pregled na ekranu
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(blit);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, big.t); gl.uniform1i(uTxB, 0); gl.uniform2f(uResB, cv.width, cv.height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (el >= WARM && now - lastHash > 4000) {
+        lastHash = now; res.hashChecks++;
+        if (hashFrame() !== ref) res.hashErrors++;
+      }
+      if (now - secStart >= 1000) {
+        if (el >= WARM && secMs > 0) perSec.push(secPasses * 1000 / secMs * (W * H / 1e6) * ITER / 10);
+        secStart = now; secPasses = 0; secMs = 0;
+        const cur = perSec.length ? perSec[perSec.length - 1] : 0;
+        progress(el < WARM ? 'Zagrijavanje i podešavanje' : 'Opterećenje grafike', el / (WARM + DUR),
+          `${Math.floor(el)} / ${WARM + DUR} s · ${cur > 0 ? Math.round(cur) + ' bodova' : 'mjerim…'} · ${K} prolaz(a) po kadru` +
+          `\nprovjera grešaka: ${res.hashChecks} · greške: ${res.hashErrors}`);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
+
+  res.k = K; res.seconds = perSec.length;
+  if (perSec.length > 0) {
+    const avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+    const first = perSec.slice(0, Math.min(10, perSec.length));
+    let peak = 0; for (let i = 0; i + 3 <= Math.min(perSec.length, 25); i++) peak = Math.max(peak, avg(perSec.slice(i, i + 3)));
+    if (peak === 0) peak = avg(first);
+    const tail = perSec.slice(Math.floor(perSec.length * 0.75));
+    res.scoreStart = avg(first); res.scoreEnd = avg(tail.length ? tail : perSec);
+    res.score = res.scoreStart; res.sustained = peak > 0 ? res.scoreEnd / peak : -1;
+    res.passMs = res.scoreStart > 0 ? (W * H / 1e6) * ITER / 10 / res.scoreStart * 1000 : -1;
+    res.series = perSec.map(v => v.toFixed(1)).join(',');
+  }
+  finish();
+}
+main().catch(e => finish(e && e.message ? e.message : String(e)));
+</script>
+</body>
+</html>

@@ -104,6 +104,34 @@ class ToolsPage : Page
         Subtitle = "Brzi pristup Windows alatima, drajverima i pripremi laptopa za prodaju";
         Ui.AddFill(this, _flow);
 
+        Group("Windows licenca", "legalna aktivacija – OEM ključ upisan u BIOS ili kupljeni ključ", new (string, Action)[]
+        {
+            ("Aktiviraj ključem iz BIOS-a", ServiceTools.ActivateOem),
+            ("Unesi ključ proizvoda", ServiceTools.EnterKey),
+            ("Status licence (slmgr)", ServiceTools.LicenseStatus),
+            ("Kopiraj OEM ključ", ServiceTools.CopyOemKey),
+            ("Postavke aktivacije", () => App.Launch("ms-settings:activation")),
+            ("Promijeni ključ (changepk)", () => App.Launch(App.Sys32("changepk.exe"), "", true)),
+        });
+
+        Group("Programi i bloatware", "deinstalacija, programi pri pokretanju, reklamne aplikacije", new (string, Action)[]
+        {
+            ("Instalirani programi", ServiceTools.InstalledPrograms),
+            ("Programi pri pokretanju", ServiceTools.StartupPrograms),
+            ("Ukloni bloatware (Store)", ServiceTools.RemoveBloat),
+            ("Instaliraj programe…", () => App.Main.GoTo<SoftwarePage>()),
+        });
+
+        Group("Prodaja i proizvođač", "naljepnica s barkodom, tekst za oglas, garancija i drajveri", new (string, Action)[]
+        {
+            ("Naljepnica (barkod S/N)", LabelBuilder.OpenLabel),
+            ("Tekst za oglas (OLX)", LabelBuilder.ShowAd),
+            ("Garancija (po S/N)", () => Vendor.OpenWarranty(App.Hw)),
+            ("Drajveri proizvođača", () => Vendor.OpenDrivers(App.Hw)),
+            ("Specifikacija modela", ServiceTools.ModelSpecs),
+            ("Kopiraj sažetak", () => { if (App.Hw != null) { App.Copy(ReportBuilder.Summary(App.Hw)); App.Main.Toast("Sažetak kopiran."); } }),
+        });
+
         Group("Windows alati", "sistemski alati za dijagnostiku", new (string, Action)[]
         {
             ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")),
@@ -155,6 +183,18 @@ class ToolsPage : Page
             ("Provjera memorije (restart)", () => App.Launch("mdsched.exe")),
             ("Resetuj ovaj PC", () => App.Launch("systemreset.exe", "", true)),
             ("Sysprep → OOBE i ugasi", Sysprep),
+        });
+
+        Group("Servis i popravke", "BitLocker, sat, mreža, napajanje", new (string, Action)[]
+        {
+            ("Isključi BitLocker (C:)", ServiceTools.BitLockerOff),
+            ("BitLocker status", ServiceTools.BitLockerStatus),
+            ("Sinhronizuj sat (internet)", ServiceTools.SyncTime),
+            ("Vremenska zona: Sarajevo", ServiceTools.TimeZoneSarajevo),
+            ("Reset mreže (Winsock/IP)", ServiceTools.NetworkReset),
+            ("Energetski izvještaj (30 s)", ServiceTools.EnergyReport),
+            ("Posao/škola (Entra, MDM)", () => App.Launch("ms-settings:workplace")),
+            ("Izbaci optički disk", ServiceTools.EjectOptical),
         });
 
         Group("Pokretanje / BIOS", "restart direktno u BIOS/UEFI ili napredno pokretanje", new (string, Action)[]

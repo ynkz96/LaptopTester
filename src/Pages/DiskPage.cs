@@ -176,11 +176,18 @@ class DiskPage : Page
         var bf = Ui.Flow(); bf.AutoSize = true; bf.Controls.Add(_start); bf.Controls.Add(stop);
         tl.Controls.Add(new Label()); tl.Controls.Add(bf);
         tl.Controls.Add(new Label()); _prog.Dock = DockStyle.Fill; _prog.Margin = new Padding(Theme.S(3), Theme.S(8), Theme.S(3), 0); tl.Controls.Add(_prog);
-        tl.Controls.Add(new Label()); tl.Controls.Add(_stage);
+        tl.Controls.Add(new Label()); _stage.AutoSize = false; _stage.Dock = DockStyle.Fill; tl.Controls.Add(_stage);
         Row("Sek. čitanje:", _rr);
         Row("Sek. pisanje:", _rw);
         Row("4K nasumično:", _r4);
-        for (int i = 0; i < 8; i++) tl.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.S(i == 2 ? 48 : 34)));
+        var surf = new UiButton("Skeniranje površine (loši sektori)…", BtnKind.Secondary, () =>
+        {
+            using var f = new SurfaceScanForm(_selected?.Disk.Index ?? -1);
+            f.ShowDialog(App.Main);
+        }) { MinimumSize = new Size(Theme.S(250), Theme.S(36)) };
+        tl.Controls.Add(new Label()); tl.Controls.Add(surf);
+        for (int i = 0; i < 9; i++) tl.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.S(i == 2 ? 48 : i == 4 ? 52 : i == 8 ? 46 : 34)));
+        _drive.SelectedIndexChanged += (s, e) => { if (((string)_drive.SelectedItem ?? "").Contains("[USB]")) _size.SelectedIndex = 0; };
         Ui.AddFill(bench, tl);
 
         var strip = new ResultStrip("disk", "Disk:") { DetailsProvider = DiskDetails };
@@ -201,6 +208,7 @@ class DiskPage : Page
             (d.Health.LifeLeft != null ? $", vijek {d.Health.LifeLeft}%" : "") + (d.Health.PowerOnHours != null ? $", {d.Health.PowerOnHours} h" : "")));
         if (_lastBench != null && _lastBench.Error == null)
             s += $"; brzina {_lastBench.Drive}: čitanje {_lastBench.SeqReadMBs:0} MB/s, pisanje {_lastBench.SeqWriteMBs:0} MB/s, 4K {_lastBench.Rnd4kMBs:0.0} MB/s";
+        if (SurfaceScanForm.LastSummary.Length > 0) s += "; " + SurfaceScanForm.LastSummary;
         return s;
     }
 
@@ -220,15 +228,18 @@ class DiskPage : Page
         _drive.Items.Clear();
         try
         {
-            foreach (var di in DriveInfo.GetDrives().Where(x => x.IsReady && x.DriveType == DriveType.Fixed))
-                _drive.Items.Add(di.Name + (di.VolumeLabel.Length > 0 ? "  " + di.VolumeLabel : "") + $"  ({Ui.FmtBytes(di.AvailableFreeSpace, 0)} slobodno)");
+            foreach (var di in DriveInfo.GetDrives().Where(x => x.IsReady && (x.DriveType == DriveType.Fixed || x.DriveType == DriveType.Removable)))
+                _drive.Items.Add(di.Name + (di.DriveType == DriveType.Removable ? "  [USB]" : "") + (di.VolumeLabel.Length > 0 ? "  " + di.VolumeLabel : "") + $"  ({Ui.FmtBytes(di.AvailableFreeSpace, 0)} slobodno)");
         }
         catch { }
         if (_drive.Items.Count > 0) _drive.SelectedIndex = 0;
     }
 
+    DiskCard _selected;
+
     void Select(DiskCard c)
     {
+        _selected = c;
         foreach (DiskCard x in _cards.Controls.OfType<DiskCard>()) { x.Selected = x == c; x.Invalidate(); }
         var h = c.Disk.Health;
         _attrCard.TitleLabel.Text = "SMART detalji – " + c.Disk.Model;
@@ -275,6 +286,20 @@ class DiskPage : Page
         _attrs.EndUpdate();
     }
 
+    /// <summary>Jednostavno objašnjenje rezultata brzine.</summary>
+    static string BenchVerdict(DiskBenchResult r, bool usb)
+    {
+        double rd = r.SeqReadMBs;
+        if (usb)
+            return rd < 42 ? "USB 2.0 brzina: stick ili port je USB 2.0 (ili kabl/hub). Za test USB 3 porta koristite USB 3 stick."
+                 : rd < 90 ? "USB 3 radi, ali je stick spor (jeftini stickovi ne prelaze ~100 MB/s)."
+                 : "USB 3 port radi punom brzinom.";
+        return rd >= 1500 ? "brzina NVMe SSD-a – odlično"
+             : rd >= 380 ? "brzina SATA SSD-a (ili sporijeg NVMe) – dobro"
+             : rd >= 70 ? "brzina klasičnog HDD-a ili jako sporog SSD-a"
+             : "vrlo sporo – disk ili kontroler ima problem (provjeriti SMART i skenirati površinu)";
+    }
+
     async void StartBench()
     {
         if (_drive.SelectedItem == null) return;
@@ -288,7 +313,8 @@ class DiskPage : Page
         _start.Enabled = true;
         if (res.Error != null) { _stage.Text = "Greška: " + res.Error; _stage.ForeColor = Theme.Fail; _rr.Text = _rw.Text = _r4.Text = "–"; return; }
         _stage.ForeColor = Theme.Muted;
-        _stage.Text = $"Završeno: {root} · {mb} MB";
+        bool usb = ((string)_drive.SelectedItem ?? "").Contains("[USB]");
+        _stage.Text = $"{root} · {mb} MB – " + BenchVerdict(res, usb);
         _rr.Text = $"{res.SeqReadMBs:0} MB/s";
         _rw.Text = $"{res.SeqWriteMBs:0} MB/s";
         _r4.Text = $"{res.Rnd4kMBs:0.0} MB/s  ({res.Rnd4kIops:0} IOPS)";

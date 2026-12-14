@@ -32,8 +32,9 @@ class TestResults
         new("battery", "Baterija i punjač", G.Battery, "Istrošenost baterije, test punjača", true),
         new("wireless", "WiFi i Bluetooth", G.Wifi, "Mreže u dometu, jačina signala, BT adapter", true),
         new("disk", "Disk", G.Disk, "SMART zdravlje, sati rada, brzina čitanja/pisanja", false),
-        new("cpu", "CPU stres test", G.Speed, "Opterećenje, temperatura, throttling", false),
-        new("ram", "RAM test", G.Memory, "Brza provjera memorije (upis/čitanje uzoraka)", false),
+        new("cpu", "Procesor (CPU)", G.Speed, "Benchmark, stres, temperatura, greške u računanju", false),
+        new("ram", "RAM memorija", G.Memory, "Brzina, latencija i provjera grešaka", false),
+        new("gpu", "Grafika (GPU)", G.Gpu, "3D benchmark, VRAM, stabilnost pod opterećenjem", false),
     };
 
     readonly Dictionary<string, TestResult> _map = new();

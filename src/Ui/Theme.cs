@@ -8,27 +8,47 @@ static class Theme
     public static int S(int v) => (int)Math.Round(v * Scale);
     public static int S(double v) => (int)Math.Round(v * Scale);
 
-    public static readonly Color Sidebar = Color.FromArgb(22, 27, 38);
-    public static readonly Color SidebarHover = Color.FromArgb(34, 41, 56);
-    public static readonly Color SidebarSel = Color.FromArgb(44, 53, 72);
-    public static readonly Color SidebarText = Color.FromArgb(200, 207, 220);
+    public static readonly Color Sidebar = Color.FromArgb(15, 23, 42);
+    public static readonly Color SidebarTop = Color.FromArgb(30, 27, 75);
+    public static readonly Color SidebarHover = Color.FromArgb(30, 41, 59);
+    public static readonly Color SidebarSel = Color.FromArgb(37, 52, 88);
+    public static readonly Color SidebarText = Color.FromArgb(203, 213, 225);
+    public static readonly Color SidebarMuted = Color.FromArgb(100, 116, 139);
     public static readonly Color Accent = Color.FromArgb(37, 99, 235);
     public static readonly Color AccentHover = Color.FromArgb(29, 78, 216);
-    public static readonly Color AccentLight = Color.FromArgb(219, 234, 254);
-    public static readonly Color Bg = Color.FromArgb(242, 244, 248);
+    public static readonly Color AccentLight = Color.FromArgb(224, 234, 255);
+    public static readonly Color Indigo = Color.FromArgb(79, 70, 229);
+    public static readonly Color Violet = Color.FromArgb(124, 58, 237);
+    public static readonly Color Teal = Color.FromArgb(13, 148, 136);
+    public static readonly Color Cyan = Color.FromArgb(8, 145, 178);
+    public static readonly Color Pink = Color.FromArgb(219, 39, 119);
+    public static readonly Color Orange = Color.FromArgb(234, 88, 12);
+    public static readonly Color Bg = Color.FromArgb(241, 244, 249);
     public static readonly Color Card = Color.White;
-    public static readonly Color Border = Color.FromArgb(222, 227, 235);
-    public static readonly Color Text = Color.FromArgb(28, 33, 43);
-    public static readonly Color Muted = Color.FromArgb(105, 114, 130);
-    public static readonly Color Ok = Color.FromArgb(22, 150, 72);
-    public static readonly Color OkBg = Color.FromArgb(220, 247, 230);
-    public static readonly Color Fail = Color.FromArgb(214, 40, 40);
+    public static readonly Color Border = Color.FromArgb(226, 232, 240);
+    public static readonly Color Text = Color.FromArgb(15, 23, 42);
+    public static readonly Color Muted = Color.FromArgb(100, 116, 139);
+    public static readonly Color Ok = Color.FromArgb(22, 163, 74);
+    public static readonly Color OkBg = Color.FromArgb(220, 252, 231);
+    public static readonly Color Fail = Color.FromArgb(220, 38, 38);
     public static readonly Color FailBg = Color.FromArgb(254, 226, 226);
-    public static readonly Color Warn = Color.FromArgb(196, 110, 0);
+    public static readonly Color Warn = Color.FromArgb(217, 119, 6);
     public static readonly Color WarnBg = Color.FromArgb(254, 243, 199);
-    public static readonly Color Neutral = Color.FromArgb(100, 110, 125);
-    public static readonly Color NeutralBg = Color.FromArgb(235, 238, 243);
-    public static readonly Color Hover = Color.FromArgb(241, 245, 251);
+    public static readonly Color Neutral = Color.FromArgb(100, 116, 139);
+    public static readonly Color NeutralBg = Color.FromArgb(236, 240, 245);
+    public static readonly Color Hover = Color.FromArgb(244, 247, 253);
+
+    /// <summary>Miješa dvije boje (t = 0..1).</summary>
+    public static Color Mix(Color a, Color b, double t)
+        => Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+    /// <summary>Stvarna boja pozadine ispod kontrole (preskače prozirne roditelje).</summary>
+    public static Color EffectiveBack(Control c)
+    {
+        for (var x = c?.Parent; x != null; x = x.Parent)
+            if (x.BackColor.A == 255) return x.BackColor;
+        return Bg;
+    }
 
     public static Font Base, Bold, Small, SmallBold, H1, H2, H3, Mono, Big, Huge;
     public static string IconFontName = "Segoe MDL2 Assets";
@@ -90,6 +110,10 @@ static class G
         Doc = "", Save = "", Refresh = "", Copy = "", Folder = "", Settings = "",
         Shield = "", Check = "", Cancel = "", Warning = "", Play = "", Stop = "",
         Brightness = "", Memory = "", Globe = "", Power = "", Checklist = "";
+    public const string Download = "\uE896", Lock = "\uE72E", Health = "\uE95E", Devices = "\uE772", Diagnostic = "\uE9D9",
+        Package = "\uE7B8", Print = "\uE749", Video = "\uE714", Key = "\uE8D7", Apps = "\uE71D", Bug = "\uEBE8",
+        Clock = "\uE823", Tag = "\uE8EC", Delete = "\uE74D", Link = "\uE71B", Home = "\uE80F", Update = "\uE895",
+        Star = "\uE734", Wrench = "\uE90F", Phone = "\uE717", Edit = "\uE70F", Chart = "\uE9D2", Gpu = "\uE7F4", Flash = "\uE945";
 }
 
 static class Ui
@@ -154,7 +178,7 @@ static class Ui
     }
 
     public static FlowLayoutPanel Flow(bool wrap = false, FlowDirection dir = FlowDirection.LeftToRight)
-        => new FlowLayoutPanel { FlowDirection = dir, WrapContents = wrap, BackColor = Color.Transparent, Margin = Padding.Empty, Padding = Padding.Empty };
+        => new FlowLayoutPanel { AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = dir, WrapContents = wrap, BackColor = Color.Transparent, Margin = Padding.Empty, Padding = Padding.Empty };
 
     public static TextBox Text(string cue = null, bool multi = false)
     {
@@ -173,6 +197,9 @@ static class Ui
     }
 
     /// <summary>Prodajna veličina diska (decimalni GB, zaokruženo na standardne kapacitete).</summary>
+    public static string FmtSpan(TimeSpan t) =>
+        t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min {t.Seconds} s" : $"{Math.Max(0, t.Seconds)} s";
+
     public static string FmtDisk(long bytes)
     {
         if (bytes <= 0) return "?";
@@ -195,20 +222,27 @@ static class Ui
     }
 }
 
-enum BtnKind { Primary, Secondary, Success, Danger, Ghost, Dark }
+enum BtnKind { Primary, Secondary, Success, Danger, Ghost, Dark, Light }
 
 class UiButton : Button
 {
+    bool _hover, _down;
+    Color _hoverBack, _border;
+    public int Radius = -1;
+    public string Glyph = "";
+
     public UiButton(string text, BtnKind kind = BtnKind.Secondary, Action onClick = null)
     {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Text = text;
         FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
         Cursor = Cursors.Hand;
         Font = Theme.Base;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowOnly;
         MinimumSize = new Size(Theme.S(76), Theme.S(34));
-        Padding = new Padding(Theme.S(8), 0, Theme.S(8), 0);
+        Padding = new Padding(Theme.S(10), 0, Theme.S(10), 0);
         Margin = new Padding(Theme.S(3));
         UseVisualStyleBackColor = false;
         UseMnemonic = false;
@@ -224,60 +258,263 @@ class UiButton : Button
         set
         {
             _kind = value;
-            FlatAppearance.BorderSize = 1;
             switch (value)
             {
                 case BtnKind.Primary: Set(Theme.Accent, Color.White, Theme.Accent, Theme.AccentHover); break;
-                case BtnKind.Success: Set(Theme.Ok, Color.White, Theme.Ok, Color.FromArgb(18, 125, 60)); break;
-                case BtnKind.Danger: Set(Theme.Fail, Color.White, Theme.Fail, Color.FromArgb(180, 30, 30)); break;
-                case BtnKind.Dark: Set(Theme.SidebarSel, Color.White, Theme.SidebarSel, Theme.SidebarHover); break;
-                case BtnKind.Ghost: Set(Theme.Bg, Theme.Accent, Theme.Bg, Theme.AccentLight); break;
+                case BtnKind.Success: Set(Theme.Ok, Color.White, Theme.Ok, Color.FromArgb(21, 128, 61)); break;
+                case BtnKind.Danger: Set(Theme.Fail, Color.White, Theme.Fail, Color.FromArgb(185, 28, 28)); break;
+                case BtnKind.Dark: Set(Theme.SidebarSel, Color.White, Theme.SidebarSel, Color.FromArgb(51, 65, 105)); break;
+                case BtnKind.Ghost: Set(Theme.AccentLight, Theme.Accent, Theme.AccentLight, Color.FromArgb(205, 220, 255)); break;
+                case BtnKind.Light: Set(Color.FromArgb(60, 255, 255, 255), Color.White, Color.FromArgb(90, 255, 255, 255), Color.FromArgb(95, 255, 255, 255)); break;
                 default: Set(Color.White, Theme.Text, Theme.Border, Theme.Hover); break;
             }
+            Invalidate();
         }
     }
 
     void Set(Color back, Color fore, Color border, Color hover)
     {
-        BackColor = back; ForeColor = fore;
-        FlatAppearance.BorderColor = border;
-        FlatAppearance.MouseOverBackColor = hover;
-        FlatAppearance.MouseDownBackColor = hover;
+        BackColor = back.A == 255 ? back : Color.White; // Button ne podržava providnu pozadinu; boja se crta ručno
+        _base = back;
+        ForeColor = fore;
+        _border = border;
+        _hoverBack = hover;
+        FlatAppearance.MouseOverBackColor = hover.A == 255 ? hover : Color.White;
+        FlatAppearance.MouseDownBackColor = hover.A == 255 ? hover : Color.White;
+    }
+    Color _base;
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _down = true; Invalidate(); } base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+    public override Size GetPreferredSize(Size proposed)
+    {
+        var t = TextRenderer.MeasureText(Text ?? "", Font);
+        int gw = Glyph.Length > 0 && Theme.HasIconFont ? Theme.S(24) : 0;
+        return new Size(t.Width + Padding.Horizontal + Theme.S(8) + gw, Math.Max(t.Height + Theme.S(12), MinimumSize.Height));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var parentBack = Theme.EffectiveBack(this);
+        // pozadina roditelja (gradijent, kartica...) da uglovi i providna dugmad izgledaju ispravno
+        if (Parent != null)
+        {
+            var st = g.Save();
+            try
+            {
+                g.TranslateTransform(-Left, -Top);
+                using var pe = new PaintEventArgs(g, new Rectangle(Left, Top, Width, Height));
+                InvokePaintBackground(Parent, pe);
+            }
+            catch { g.Restore(st); st = g.Save(); g.Clear(parentBack); }
+            g.Restore(st);
+        }
+        else g.Clear(parentBack);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var back = _base;
+        if (_hover || Focused && _kind != BtnKind.Secondary) back = _hoverBack;
+        if (_down) back = Theme.Mix(_hoverBack, Color.Black, 0.08);
+        if (!Enabled) back = Theme.Mix(back.A == 255 ? back : parentBack, Color.White, 0.45);
+        int rad = Radius >= 0 ? Radius : Theme.S(7);
+        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (var path = Theme.Round(r, rad))
+        {
+            using (var b = new SolidBrush(back)) g.FillPath(b, path);
+            if (_kind == BtnKind.Secondary || _kind == BtnKind.Light)
+                using (var p = new Pen(_hover ? Theme.Mix(_border, Theme.Accent, _kind == BtnKind.Secondary ? 0.45 : 0) : _border)) g.DrawPath(p, path);
+            if (Focused && ShowFocusCues)
+                using (var p = new Pen(Color.FromArgb(120, Theme.Accent), 2f)) g.DrawPath(p, path);
+        }
+        var fore = Enabled ? ForeColor : Theme.Mix(ForeColor, back, 0.5);
+        var rect = new Rectangle(Padding.Left, 0, Width - Padding.Horizontal, Height);
+        if (Glyph.Length > 0 && Theme.HasIconFont)
+        {
+            using var icf = Theme.Icon(Font.Size * 1.05f);
+            var tw = TextRenderer.MeasureText(Text, Font).Width;
+            int total = Theme.S(22) + tw;
+            int x0 = TextAlign == ContentAlignment.MiddleLeft ? Padding.Left : Math.Max(Padding.Left, (Width - total) / 2);
+            TextRenderer.DrawText(g, Glyph, icf, new Rectangle(x0, 0, Theme.S(20), Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+            rect = new Rectangle(x0 + Theme.S(22), 0, Width - x0 - Theme.S(22) - Padding.Right + Theme.S(4), Height);
+            TextRenderer.DrawText(g, Text, Font, rect, fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            return;
+        }
+        var align = TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter;
+        TextRenderer.DrawText(g, Text, Font, rect, fore, TextFormatFlags.VerticalCenter | align | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 }
 
-/// <summary>Bijela kartica s tankim okvirom i opcionalnim naslovom.</summary>
+/// <summary>Bijela zaobljena kartica sa sjenkom i opcionalnim naslovom.</summary>
 class Card : Panel
 {
     public Label TitleLabel;
-    public Card(string title = null, string subtitle = null)
+    public Color Fill = Theme.Card;
+    public string HeadGlyph;
+    public Color HeadColor = Theme.Accent;
+
+    public Card(string title = null, string subtitle = null, string glyph = null)
     {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         BackColor = Theme.Card;
-        Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), Theme.S(12));
+        Padding = new Padding(Theme.S(16), Theme.S(12), Theme.S(16), Theme.S(14));
         DoubleBuffered = true;
+        HeadGlyph = glyph;
         if (title != null)
         {
-            var head = new Panel { Height = Theme.S(subtitle == null ? 30 : 46), BackColor = Color.Transparent };
+            var head = new Panel { Height = Theme.S(subtitle == null ? 32 : 48), BackColor = Color.Transparent };
+            int x = 0;
+            if (glyph != null && Theme.HasIconFont)
+            {
+                var ib = new IconBadge(glyph, HeadColor, 30) { Location = new Point(0, Theme.S(2)) };
+                head.Controls.Add(ib);
+                x = Theme.S(40);
+            }
             TitleLabel = Ui.Lbl(title, Theme.H3);
-            TitleLabel.Location = new Point(0, Theme.S(2));
+            TitleLabel.Location = new Point(x, Theme.S(2));
             head.Controls.Add(TitleLabel);
             if (subtitle != null)
             {
                 var sub = Ui.Lbl(subtitle, Theme.Small, Theme.Muted);
-                sub.Location = new Point(0, Theme.S(24));
+                sub.Location = new Point(x, Theme.S(24));
                 head.Controls.Add(sub);
             }
             Ui.AddTop(this, head);
         }
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaintBackground(PaintEventArgs e)
     {
-        base.OnPaint(e);
-        using var p = new Pen(Theme.Border);
-        e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        var g = e.Graphics;
+        g.Clear(Theme.EffectiveBack(this));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int rad = Theme.S(10);
+        var r = new RectangleF(1f, 0.5f, Width - 3f, Height - 3.5f);
+        // meka sjenka
+        for (int i = 1; i <= 3; i++)
+            using (var sp = Theme.Round(new RectangleF(r.X - 0.5f + i * 0.2f, r.Y + i, r.Width + 1 - i * 0.4f, r.Height), rad + 1))
+            using (var sb = new SolidBrush(Color.FromArgb(i == 1 ? 14 : 8, 15, 23, 42))) g.FillPath(sb, sp);
+        using (var p = Theme.Round(r, rad))
+        {
+            using (var b = new SolidBrush(Fill)) g.FillPath(b, p);
+            using (var pen = new Pen(Theme.Border)) g.DrawPath(pen, p);
+        }
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
+}
+
+/// <summary>Ikona u obojenom krugu.</summary>
+class IconBadge : Control
+{
+    public string Glyph; public Color Color;
+    readonly Font _f;
+    public IconBadge(string glyph, Color color, int size = 34)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent;
+        Glyph = glyph; Color = color;
+        Size = new Size(Theme.S(size), Theme.S(size));
+        _f = Theme.Icon(size * 0.40f);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        PaintBadge(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1), Glyph, Color, _f);
+    }
+    public static void PaintBadge(Graphics g, Rectangle r, string glyph, Color c, Font f)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var p = Theme.Round(r, r.Height * 0.32f))
+        using (var b = new SolidBrush(Theme.Mix(c, Color.White, 0.86))) g.FillPath(b, p);
+        if (Theme.HasIconFont)
+            TextRenderer.DrawText(g, glyph, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+/// <summary>Panel s gradijentom (zaglavlje "hero").</summary>
+class GradientPanel : Panel
+{
+    public Color From = Theme.Accent, To = Theme.Indigo;
+    public int Radius = Theme.S(14);
+    public GradientPanel()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        BackColor = From;
+    }
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Theme.EffectiveBack(this));
+        if (Width < 2 || Height < 2) return;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new RectangleF(0, 0, Width - 1, Height - 1);
+        using var path = Theme.Round(r, Radius);
+        using (var lg = new LinearGradientBrush(new Rectangle(0, 0, Width, Height), From, To, 20f)) g.FillPath(lg, path);
+        // dekorativni krugovi
+        g.SetClip(path);
+        using (var b = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
+        {
+            g.FillEllipse(b, Width - Height * 1.1f, -Height * 0.55f, Height * 1.5f, Height * 1.5f);
+            g.FillEllipse(b, Width - Height * 0.5f, Height * 0.35f, Height * 1.0f, Height * 1.0f);
+        }
+        g.ResetClip();
+    }
+}
+
+/// <summary>Kružni pokazatelj ocjene 0–100.</summary>
+class ScoreRing : Control
+{
+    int _v = -1; string _label = "", _caption = "OCJENA";
+    public Color RingColor = Color.White;
+    public void Set(int value, string label, Color c) { _v = value; _label = label; RingColor = c; Invalidate(); }
+    public ScoreRing()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
+        Size = new Size(Theme.S(112), Theme.S(112));
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        float th = Theme.S(9);
+        var r = new RectangleF(th / 2 + 1, th / 2 + 1, Width - th - 2, Height - th - 2);
+        using (var p = new Pen(Color.FromArgb(60, 255, 255, 255), th)) g.DrawEllipse(p, r);
+        if (_v >= 0)
+            using (var p = new Pen(RingColor, th) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(p, r, -90, Math.Max(1, 360f * _v / 100f));
+        var big = new Font(Theme.Big.FontFamily, 20f, FontStyle.Bold);
+        TextRenderer.DrawText(g, _v >= 0 ? _v.ToString() : "…", big, new Rectangle(0, (int)(Height * 0.20), Width, (int)(Height * 0.42)), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, _label.Length > 0 ? _label : _caption, Theme.SmallBold, new Rectangle(0, (int)(Height * 0.60), Width, (int)(Height * 0.2)), Color.FromArgb(225, 255, 255, 255), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        big.Dispose();
+    }
+}
+
+/// <summary>Rotirajući indikator učitavanja.</summary>
+class Spinner : Control
+{
+    readonly WinTimer _t = new() { Interval = 40 };
+    float _a;
+    public Color Color = Theme.Accent;
+    public Spinner()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent;
+        Size = new Size(Theme.S(22), Theme.S(22));
+        _t.Tick += (s, e) => { _a = (_a + 12) % 360; Invalidate(); };
+    }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible) _t.Start(); else _t.Stop(); }
+    protected override void Dispose(bool d) { if (d) _t.Dispose(); base.Dispose(d); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        float th = Math.Max(2, Width / 8f);
+        var r = new RectangleF(th, th, Width - th * 2 - 1, Height - th * 2 - 1);
+        using (var p = new Pen(Color.FromArgb(50, Color), th)) g.DrawEllipse(p, r);
+        using (var p = new Pen(Color, th) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(p, r, _a, 100);
+    }
 }
 
 /// <summary>Obojena "pilula" za status.</summary>
@@ -318,12 +555,13 @@ class NavItem : Control
     public bool Selected { get => _sel; set { _sel = value; Invalidate(); } }
     public string Badge = "";
     public Lvl BadgeLevel = Lvl.Normal;
+    public string Shortcut = "";
     readonly Font _icon;
     public NavItem(string text, string glyph)
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         Text = text; Glyph = glyph;
-        Height = Theme.S(42);
+        Height = Theme.S(40);
         Font = Theme.Base;
         Cursor = Cursors.Hand;
         _icon = Theme.Icon(12f);
@@ -333,26 +571,48 @@ class NavItem : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(_sel ? Theme.SidebarSel : _hover ? Theme.SidebarHover : Theme.Sidebar);
-        if (_sel) using (var b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, 0, Theme.S(8), Theme.S(4), Height - Theme.S(16));
-        var fc = _sel ? Color.White : Theme.SidebarText;
-        int x = Theme.S(18);
+        g.Clear(Theme.Sidebar);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var pill = new RectangleF(Theme.S(10), Theme.S(2), Width - Theme.S(20), Height - Theme.S(4));
+        if (_sel || _hover)
+        {
+            using var p = Theme.Round(pill, Theme.S(8));
+            if (_sel)
+                using (var lg = new LinearGradientBrush(Rectangle.Round(pill), Theme.Mix(Theme.Accent, Theme.Sidebar, 0.25), Theme.Mix(Theme.Indigo, Theme.Sidebar, 0.45), 0f)) g.FillPath(lg, p);
+            else using (var b = new SolidBrush(Theme.SidebarHover)) g.FillPath(b, p);
+        }
+        var fc = _sel ? Color.White : _hover ? Color.White : Theme.SidebarText;
+        int x = Theme.S(22);
         if (Theme.HasIconFont)
         {
-            TextRenderer.DrawText(g, Glyph, _icon, new Rectangle(x, 0, Theme.S(24), Height), fc, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
-            x += Theme.S(34);
+            TextRenderer.DrawText(g, Glyph, _icon, new Rectangle(x, 0, Theme.S(24), Height), _sel ? Color.White : Color.FromArgb(148, 163, 184), TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+            x += Theme.S(32);
         }
-        TextRenderer.DrawText(g, Text, _sel ? Theme.Bold : Theme.Base, new Rectangle(x, 0, Width - x - Theme.S(40), Height), fc, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, Text, _sel ? Theme.Bold : Theme.Base, new Rectangle(x, 0, Width - x - Theme.S(46), Height), fc, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         if (!string.IsNullOrEmpty(Badge))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             var sz = TextRenderer.MeasureText(Badge, Theme.SmallBold);
-            int bw = Math.Max(Theme.S(22), sz.Width + Theme.S(8)), bh = Theme.S(20);
-            var r = new Rectangle(Width - bw - Theme.S(12), (Height - bh) / 2, bw, bh);
-            var col = BadgeLevel == Lvl.Bad ? Theme.Fail : BadgeLevel == Lvl.Warn ? Theme.Warn : BadgeLevel == Lvl.Good ? Theme.Ok : Theme.Neutral;
+            int bw = Math.Max(Theme.S(22), sz.Width + Theme.S(6)), bh = Theme.S(19);
+            var r = new Rectangle(Width - bw - Theme.S(18), (Height - bh) / 2, bw, bh);
+            var col = BadgeLevel == Lvl.Bad ? Theme.Fail : BadgeLevel == Lvl.Warn ? Theme.Warn : BadgeLevel == Lvl.Good ? Theme.Ok : Color.FromArgb(71, 85, 105);
             using (var p = Theme.Round(r, bh / 2f)) using (var b = new SolidBrush(col)) g.FillPath(b, p);
             TextRenderer.DrawText(g, Badge, Theme.SmallBold, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
+    }
+}
+
+/// <summary>Naslov grupe u bočnom meniju.</summary>
+class NavHeader : Control
+{
+    public NavHeader(string text)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        Text = text; Height = Theme.S(30);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Theme.Sidebar);
+        TextRenderer.DrawText(e.Graphics, Text.ToUpperInvariant(), Theme.SmallBold, new Rectangle(Theme.S(24), Theme.S(10), Width, Height), Theme.SidebarMuted, TextFormatFlags.Left | TextFormatFlags.NoPadding);
     }
 }
 
@@ -518,5 +778,45 @@ class MiniChart : Control
             using var pen = new Pen(s.Color, Theme.S(2));
             g.DrawLines(pen, pts);
         }
+    }
+}
+
+/// <summary>Plutajuće obavještenje (donji desni ugao) koje samo nestaje.</summary>
+class ToastPanel : Control
+{
+    readonly WinTimer _t = new() { Interval = 3800 };
+    Lvl _lvl;
+    public ToastPanel()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Visible = false;
+        Cursor = Cursors.Hand;
+        Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
+        _t.Tick += (s, e) => { _t.Stop(); Visible = false; };
+        Click += (s, e) => { _t.Stop(); Visible = false; };
+    }
+    public void ShowText(string text, Lvl lvl)
+    {
+        Text = text; _lvl = lvl;
+        int maxW = Theme.S(480);
+        var sz = TextRenderer.MeasureText(text, Theme.Base, new Size(maxW - Theme.S(60), 1000), TextFormatFlags.WordBreak);
+        Size = new Size(Math.Min(maxW, sz.Width + Theme.S(62)), Math.Max(Theme.S(48), sz.Height + Theme.S(26)));
+        Visible = true;
+        Invalidate();
+        _t.Stop(); _t.Start();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Theme.EffectiveBack(this));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (var p = Theme.Round(r, Theme.S(10)))
+        using (var b = new SolidBrush(Color.FromArgb(15, 23, 42))) g.FillPath(b, p);
+        var c = _lvl == Lvl.Bad ? Theme.Fail : _lvl == Lvl.Warn ? Theme.Warn : _lvl == Lvl.Good ? Theme.Ok : Color.FromArgb(96, 165, 250);
+        var dot = new Rectangle(Theme.S(16), Height / 2 - Theme.S(8), Theme.S(16), Theme.S(16));
+        using (var b = new SolidBrush(c)) g.FillEllipse(b, dot);
+        TextRenderer.DrawText(g, _lvl == Lvl.Bad ? "!" : _lvl == Lvl.Warn ? "!" : "✓", Theme.SmallBold, dot, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, Text, Theme.Base, new Rectangle(Theme.S(44), Theme.S(12), Width - Theme.S(58), Height - Theme.S(22)), Color.White, TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 }

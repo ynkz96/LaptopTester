@@ -32,6 +32,8 @@ static class HwCollector
         Step("Zvuk", () => CollectAudio(hw));
         Step("Ostali uređaji", () => CollectDevices(hw, pnp));
         Step("Windows i aktivacija", () => CollectWindows(hw));
+        Step("Sigurnost i vlasništvo", () => SecurityProbe.CollectSecurity(hw));
+        Step("Stabilnost (dnevnik događaja)", () => SecurityProbe.CollectStability(hw));
         Step("Analiza", () => Analyze(hw));
         hw.Collected = DateTime.Now;
         return hw;
