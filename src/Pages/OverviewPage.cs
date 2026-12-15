@@ -155,7 +155,7 @@ class ComponentDetailsForm : Form
         KeyPreview = true;
         var wa = Screen.FromControl(App.Main ?? (Control)this).WorkingArea;
         Size = new Size(Math.Min(Theme.S(860), wa.Width - 40), Math.Min(Theme.S(620), wa.Height - 40));
-        MinimumSize = new Size(Theme.S(520), Theme.S(360));
+        MinimumSize = new Size(Math.Min(Theme.S(520), Width), Math.Min(Theme.S(360), Height));
         try { Icon = App.Main?.Icon; } catch { }
 
         // Zaglavlje

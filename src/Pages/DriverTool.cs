@@ -637,6 +637,7 @@ class DriverForm : Form
     {
         Text = "Nedostajući drajveri"; Font = Theme.Base; StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false;
         Size = new Size(Theme.S(1180), Theme.S(790)); MinimumSize = new Size(Theme.S(900), Theme.S(600)); BackColor = Theme.Bg; MinimizeBox = false; KeyPreview = true;
+        Ui.FitToScreen(this);
         _log.Font = Theme.Mono;
         _list.Font = Theme.Base;
 

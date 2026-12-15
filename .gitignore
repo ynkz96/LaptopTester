@@ -7,3 +7,6 @@ tools/ui-harness/out/
 tools/ui-harness/shots*/
 *.user
 .vs/
+tools/checks/bin/
+tools/checks/obj/
+check-*/

@@ -179,6 +179,21 @@ static class Ui
         return Math.Max(0, w);
     }
 
+    /// <summary>Prozor ne smije biti veći od radnog prostora ekrana (npr. 1180×790 na 150 % = 1770×1185 px,
+    /// a Full HD ima ~1030 px visine) – inače mu vrh/dno ode van ekrana. Pozvati nakon postavljanja Size.</summary>
+    public static void FitToScreen(Form f)
+    {
+        try
+        {
+            var wa = (App.Main != null && !App.Main.IsDisposed ? Screen.FromControl(App.Main) : Screen.PrimaryScreen).WorkingArea;
+            int w = Math.Min(f.Width, wa.Width - Theme.S(16)), h = Math.Min(f.Height, wa.Height - Theme.S(16));
+            if (f.MinimumSize.Width > w || f.MinimumSize.Height > h)
+                f.MinimumSize = new Size(Math.Min(f.MinimumSize.Width, w), Math.Min(f.MinimumSize.Height, h));
+            if (f.Width != w || f.Height != h) f.Size = new Size(w, h);
+        }
+        catch { }
+    }
+
     public static Panel Gap(int h) => new Panel { Height = Theme.S(h), Width = Theme.S(h), BackColor = Color.Transparent };
 
     public static T AddTop<T>(Control parent, T c, int height = -1) where T : Control

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Automatske provjere: kompajlira cijeli src/ + checks/Checks.cs.txt u Checks.exe (konzola).
+       Windows:  dotnet build tools\checks -c Release  pa  tools\checks\bin\Release\Checks.exe
+       Na Linuxu (Mono) staje na prvoj provjeri koja traži Windows – vidi AGENTS.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Checks</AssemblyName>
+    <RootNamespace>LaptopTester</RootNamespace>
+    <StartupObject>LaptopTester.Checks</StartupObject>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Nullable>disable</Nullable>
+    <DebugType>none</DebugType>
+    <NoWarn>CS0649;CS0169;CS0414;CA1416</NoWarn>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\**\*.cs" />
+    <Compile Include="..\..\checks\Checks.cs.txt" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Numerics" />
+    <EmbeddedResource Include="..\..\src\Perf\gpu.html" LogicalName="gpu.html" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

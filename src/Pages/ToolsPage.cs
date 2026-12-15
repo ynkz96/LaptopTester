@@ -14,6 +14,7 @@ class CommandRunnerForm : Form
         Font = Theme.Base;
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(Theme.S(900), Theme.S(560));
+        Ui.FitToScreen(this);
         ShowInTaskbar = false;
         var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(48); bar.Padding = new Padding(Theme.S(6));
         _close = new UiButton("Zatvori", BtnKind.Secondary, Close);
@@ -405,6 +406,7 @@ class ToolsPage : Page
     static void ShowLog()
     {
         using var f = new Form { Text = "Dnevnik grešaka / događaja", Size = new Size(Theme.S(900), Theme.S(520)), StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, Font = Theme.Base };
+        Ui.FitToScreen(f);
         var tb = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = Theme.Mono, Text = Log.All(), BackColor = Color.White };
         var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(46); bar.Padding = new Padding(Theme.S(6));
         bar.Controls.Add(new UiButton("Zatvori", BtnKind.Secondary, f.Close));

@@ -16,6 +16,7 @@ class ListToolForm : Form
     {
         Text = title; Font = Theme.Base; StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false;
         Size = new Size(Theme.S(1000), Theme.S(640)); BackColor = Theme.Bg; MinimizeBox = false;
+        Ui.FitToScreen(this);
         List = new ListView { View = View.Details, FullRowSelect = true, CheckBoxes = checkboxes, BorderStyle = BorderStyle.None, Font = Theme.Base, ShowItemToolTips = true, HideSelection = false };
         foreach (var (n, w) in cols) List.Columns.Add(n, Theme.S(w));
         List.ColumnClick += (s, e) => Sort(e.Column);

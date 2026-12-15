@@ -1,0 +1,98 @@
+# Build + automatske provjere na svakom pushu, a izdanje (Release) kad se pushuje tag vX.Y.Z.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # samo za kreiranje izdanja na tag
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Verzija (Program.cs, csproj i app.manifest moraju se poklapati)
+        id: ver
+        run: |
+          $csproj   = [regex]::Match((Get-Content -Raw LaptopTester.csproj), '<Version>([^<]+)</Version>').Groups[1].Value
+          $program  = [regex]::Match((Get-Content -Raw src/Program.cs), 'Version\s*=\s*"([^"]+)"').Groups[1].Value
+          $manifest = [regex]::Match((Get-Content -Raw app.manifest), 'assemblyIdentity[^>]*version="([^"]+)"').Groups[1].Value
+          "csproj=$csproj  Program.cs=$program  app.manifest=$manifest"
+          if ($program -ne $csproj -or $manifest -ne "$csproj.0") { throw "Verzija nije ista na sva tri mjesta." }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$csproj") {
+            throw "Tag $env:GITHUB_REF_NAME se ne poklapa s verzijom $csproj u LaptopTester.csproj."
+          }
+          "version=$csproj" >> $env:GITHUB_OUTPUT
+
+      - name: Build LaptopTester.exe
+        run: dotnet build LaptopTester.csproj -c Release -nologo
+
+      - name: Build provjera (Checks.exe)
+        run: dotnet build tools/checks/Checks.csproj -c Release -nologo
+
+      - name: Automatske provjere
+        run: |
+          & .\tools\checks\bin\Release\Checks.exe
+          if ($LASTEXITCODE -ne 0) { throw "Provjere nisu prošle (izlazni kod $LASTEXITCODE)." }
+
+      - name: Paket (exe + PROCITAJ.txt)
+        id: pkg
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Force pkg/LaptopTester | Out-Null
+          Copy-Item bin/Release/LaptopTester.exe, PROCITAJ.txt pkg/LaptopTester/
+          $zip = "LaptopTester_v$v.zip"
+          Compress-Archive -Path pkg/LaptopTester -DestinationPath $zip -Force
+          $sha = (Get-FileHash pkg/LaptopTester/LaptopTester.exe -Algorithm SHA256).Hash
+          "LaptopTester.exe SHA-256: $sha"
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LaptopTester_v${{ steps.ver.outputs.version }}
+          path: pkg/
+
+      - name: Izdanje (samo za tag vX.Y.Z)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $tag = $env:GITHUB_REF_NAME
+          # napomene = sekcija ove verzije iz CHANGELOG.md
+          $notes = @(); $in = $false
+          foreach ($line in Get-Content CHANGELOG.md -Encoding utf8) {
+            if ($line -match '^## \[') { if ($in) { break }; $in = $line.StartsWith("## [$v]"); continue }
+            if ($in) { $notes += $line }
+          }
+          $notes += ''
+          $notes += '---'
+          $notes += "Preuzmite **LaptopTester_v$v.zip**, raspakujte na USB i pokrenite ``LaptopTester.exe``."
+          $notes += ''
+          $notes += "SHA-256 (LaptopTester.exe): ``${{ steps.pkg.outputs.sha }}``"
+          $notes -join "`n" | Set-Content -Encoding utf8 notes.md
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "${{ steps.pkg.outputs.zip }}" --clobber
+            gh release edit $tag --notes-file notes.md
+          } else {
+            gh release create $tag "${{ steps.pkg.outputs.zip }}" --title "LaptopTester $v" --notes-file notes.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Izdanje nije uspjelo." }

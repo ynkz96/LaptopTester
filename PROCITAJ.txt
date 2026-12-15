@@ -23,7 +23,10 @@ već ugrađen u Windows, ništa se ne treba dodatno instalirati.
      • upute u test prozorima, poruke na stranicama Programi, Mreža i
        Izvještaj, i zaključak analize performansi prelaze u novi red
        umjesto da se skrate,
-     • naslov i opis stranice ne idu više ispod dugmadi Osvježi/Spremi.
+     • naslov i opis stranice ne idu više ispod dugmadi Osvježi/Spremi,
+     • veći prozori (Nedostajući drajveri, skeniranje površine, liste
+       programa...) se ne otvaraju veći od ekrana – ranije je na 150 %
+       vrh prozora Nedostajući drajveri bio van ekrana.
    Raspored je provjeren (simulacijom) za Windows zoom 100, 125, 150,
    175 i 200 % i rezolucije od 1366×768 do 2560×1600.
  - Na premalom ekranu (npr. 1366×768 na 125 % ili Full HD na 175 %)

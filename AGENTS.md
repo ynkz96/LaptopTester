@@ -1,7 +1,8 @@
 # LaptopTester — upute za AI agente (Codex, Claude…) i programere
 
 > Ovaj fajl opisuje projekat, pravila i stanje. Pročitaj ga cijelog prije bilo kakve izmjene.
-> Korisnički priručnik (za tehničara) je `PROCITAJ.txt`.
+> Korisnički priručnik (za tehničara) je `PROCITAJ.txt`. Pregled za ljude: `README.md`,
+> historija: `CHANGELOG.md`. Repozitorij: https://github.com/ynkz96/LaptopTester (privatni).
 
 ## 1. Šta je ovo i za koga
 
@@ -52,8 +53,9 @@ i daje pouzdan, razumljiv zaključak o stanju svakog komada.
   `FontScale`/zoom/simulacija), razmaci kroz `Theme.S()`. Visina reda teksta se **mjeri**
   (`Theme.LineHeight(font)`, `TextRenderer.MeasureText`), ne pogađa fiksnim `S(22)`.
   Tekst koji može preći u novi red ide u `WrapLabel` (sama podesi visinu); raspored koji ne
-  stane → scroll (`ScrollHost`, `AutoScrollMinSize`), nikad odsijecanje. Prije predaje provjeriti
-  harness na 100/150/175 % (vidi §3).
+  stane → scroll (`ScrollHost`, `AutoScrollMinSize`), nikad odsijecanje. Svaki novi prozor s
+  fiksnom veličinom: `Ui.FitToScreen(form)` odmah nakon `Size = …` (inače na 150 % ode van ekrana).
+  Prije predaje provjeriti harness na 100/150/175 % (vidi §3).
 - Hardverske podatke (pogotovo Lenovo/Dell/HP WMI klase) ne izmišljati. Ako nisi siguran u
   ime klase/polja, napravi to kao "best effort" s fallbackom na "Nepoznato".
 
@@ -66,7 +68,7 @@ dotnet build -c Release            # → bin/Release/LaptopTester.exe
 - Na Windowsu: pokreni `bin\Release\LaptopTester.exe` (traži admin preko `app.manifest`,
   `highestAvailable`). Bez admina radi, ali bez SMART-a, TPM-a, BitLockera, skeniranja površine.
 - Pakovanje za korisnika: `dist/LaptopTester/` = `LaptopTester.exe` + `PROCITAJ.txt`, zip
-  `dist/LaptopTester_vX.Y.Z.zip`.
+  `dist/LaptopTester_vX.Y.Z.zip` (`dist/` nije u gitu). Isto radi CI, vidi "CI i izdanja".
 
 ### Testiranje na Linuxu (bez Windowsa)
 Na Linuxu se exe može pokrenuti pod **Mono + Xvfb** samo za provjeru UI-a (WMI, kernel32,
@@ -107,15 +109,32 @@ Modovi:
 Pomoćne skripte (Node + Playwright, `NODE_PATH=$(npm root -g)`): `html_pw.js <html> <png>`,
 `label_pw.js <html> <png>` (barkod se može provjeriti s `pip install zxing-cpp pillow`).
 Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `System.Xml.Linq`, `PowerStatus`.
+Slike u `docs/slike/` (za README) su snimci harnessa na `LT_SIM_DPI=144`, `H_W=1920 H_H=1032`, smanjeni
+na 1280 px širine. Kad se izgled stranice bitno promijeni, zamijeni odgovarajuću sliku (isto ime).
 
 ### Automatske provjere (`checks/`)
-`checks/Checks.cs.txt` su provjere bez okvira za testiranje (Codex). Na Windowsu:
-`powershell -File checks\build-local.ps1 -Test` (Roslyn iz PowerShella, pravi `bin\Checks.exe` i
-pokreće ga). Na Linuxu: napravi privremeni projekt (net472, `Microsoft.NETFramework.ReferenceAssemblies`,
-reference kao glavni csproj) koji kompajlira `src/**/*.cs` + kopiju `Checks.cs.txt` kao `.cs`,
-`StartupObject=LaptopTester.Checks`, pa `xvfb-run -a mono Checks.exe`. Pod Mono-om su očekivani
-padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i prozor baterije
-(`PowerStatus`). Sve ostalo mora biti OK.
+`checks/Checks.cs.txt` su provjere bez okvira za testiranje (Codex). Gradi ih
+`tools/checks/Checks.csproj` (kompajlira `src/**/*.cs` + `checks/Checks.cs.txt`):
+```bash
+dotnet build tools/checks/Checks.csproj -c Release   # → tools/checks/bin/Release/Checks.exe
+```
+Na Windowsu pokreni `tools\checks\bin\Release\Checks.exe` (izlazni kod 0 = sve OK, 1 = prva
+neuspjela provjera je na stderr). Alternativa bez SDK-a: `pwsh -File checks\build-local.ps1 -Test`
+(Roslyn iz PowerShella, pravi `bin\Checks.exe`). Na Linuxu `xvfb-run -a mono Checks.exe` staje na
+"System paths" (nema powershell.exe); za ostatak napravi kopiju u kojoj `Check` ispisuje FAIL umjesto
+izuzetka. Pod Mono-om su očekivani padovi samo "System paths", "Disk 4 MiB" (VirtualAlloc) i prozor
+baterije (`PowerStatus`). Sve ostalo mora biti OK. Nova funkcija → nova provjera u `Checks.cs.txt`.
+
+### CI i izdanja (`.github/workflows/build.yml`)
+Na svaki push na `main` i svaki PR GitHub Actions (windows-latest) provjeri da je verzija ista na
+tri mjesta, napravi build `LaptopTester.exe` i `Checks.exe`, pokrene provjere i spremi paket
+(exe + PROCITAJ.txt) kao artefakt. **Izdanje:**
+1. verzija u `src/Program.cs`, `LaptopTester.csproj`, `app.manifest` (`X.Y.Z.0`);
+2. `PROCITAJ.txt` (NOVO U X.Y.Z) i `CHANGELOG.md` (`## [X.Y.Z] - datum`, napomene izdanja se uzimaju
+   odatle);
+3. commit, `git tag vX.Y.Z`, `git push origin main --tags` → CI kreira Release sa
+   `LaptopTester_vX.Y.Z.zip` i SHA-256 exe-a. Tag koji se ne poklapa s verzijom ruši build.
+`.gitattributes`: u repozitoriju je LF; `PROCITAJ.txt` i `*.ps1` se na disku pišu s CRLF.
 
 ## 4. Arhitektura (src/)
 
@@ -204,6 +223,8 @@ padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i 
 ## 7. Stanje projekta
 
 ### Historija verzija
+Detaljno u `CHANGELOG.md`; svaka verzija ima tag `vX.Y.Z` u gitu.
+- **1.0.1** (Claude): prva verzija – iščitavanje, testovi, izvještaji, `inventar.csv`.
 - **1.1.0** (Claude): kompletan alat, analiza performansi, servisni alati, naljepnica/oglas.
 - **1.2.0** (Codex, lokalno): Brzi prijem, profili po modelu (`Profili\`), poređenje prije/poslije
   servisa, izvještaj za kupca, filter servisnih alata, `App.Redact` (OEM ključ samo zadnjih 5 znakova),
@@ -216,7 +237,8 @@ padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i 
   s 3/4/6 kolona i scrollom, `WrapLabel`, dinamična zaglavlja test prozora i stranica, `Theme.AutoFit`,
   Postavke → Veličina prikaza); kompaktni Servisni alati (`ToolCard`/`ButtonGrid`/masonry); popravljen
   WinUtil pokretač (lažno odbijanje `<#`, rezervni GitHub izvor, `-STA`, poruke u prozoru); provjere
-  "Launcher WinUtil" i "Launcher HTML guard".
+  "Launcher WinUtil" i "Launcher HTML guard"; `Ui.FitToScreen`; GitHub repozitorij (README, CHANGELOG,
+  CI s provjerama i izdanjima, `tools/checks/Checks.csproj`, `docs/slike/`).
 
 ### Urađeno (do v1.3.1)
 - Iščitavanje konfiguracije + Pregled (ocjena, 12 pločica, detalji, upozorenja), garancija/drajveri po S/N.

@@ -1,0 +1,16 @@
+# Tekst se u repozitoriju čuva s LF krajevima redova.
+* text=auto
+
+# Uputstvo za korisnika ide uz .exe i otvara se u Notepadu: CRLF (i UTF-8 s BOM-om).
+PROCITAJ.txt text eol=crlf
+*.ps1 text eol=crlf
+
+*.cs      text diff=csharp
+*.csproj  text
+*.md      text
+
+*.ico binary
+*.png binary
+*.jpg binary
+*.exe binary
+*.zip binary

@@ -63,6 +63,7 @@ class SurfaceScanForm : Form
         Text = "Skeniranje površine diska (samo čitanje)";
         Font = Theme.Base; StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false; BackColor = Theme.Bg;
         Size = new Size(Theme.S(1040), Theme.S(700)); MinimizeBox = false;
+        Ui.FitToScreen(this);
         _disks = App.Hw?.Disks.ToList() ?? new List<DiskData>();
         foreach (var d in _disks) _disk.Items.Add($"Disk {d.Index}: {d.Model} ({Ui.FmtDisk(d.Size)}){(d.External ? " · vanjski" : "")}");
         if (_disk.Items.Count > 0) _disk.SelectedIndex = Math.Max(0, _disks.FindIndex(d => d.Index == selectIndex));
