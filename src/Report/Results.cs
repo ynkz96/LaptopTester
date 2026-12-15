@@ -16,6 +16,7 @@ class TestResult
     public TStatus Status;
     public string Note = "", Details = "";
     public DateTime Time;
+    public bool Automatic;
 }
 
 class TestResults
@@ -54,10 +55,11 @@ class TestResults
         }
     }
 
-    public void Set(string key, TStatus st, string note = null, string details = null, bool persist = true)
+    public void Set(string key, TStatus st, string note = null, string details = null, bool persist = true, bool automatic = false)
     {
         var r = Get(key);
         r.Status = st;
+        r.Automatic = automatic;
         if (note != null) r.Note = note.Trim();
         if (details != null) r.Details = details.Trim();
         r.Time = DateTime.Now;
@@ -127,7 +129,7 @@ static class Session
             sb.AppendLine("meta.notes=" + Esc(App.Meta.Notes));
             foreach (var r in App.Results.All)
                 if (r.Status != TStatus.None || r.Note.Length > 0)
-                    sb.AppendLine("t." + r.Key + "=" + (int)r.Status + "|" + Esc(r.Note) + "|" + Esc(r.Details) + "|" + r.Time.ToString("o"));
+                    sb.AppendLine("t." + r.Key + "=" + (int)r.Status + "|" + Esc(r.Note) + "|" + Esc(r.Details) + "|" + r.Time.ToString("o") + "|" + (r.Automatic ? "1" : "0"));
             File.WriteAllText(FileFor(serial), sb.ToString(), new UTF8Encoding(false));
         }
         catch (Exception ex) { Log.Write("Sesija: " + ex.Message); }
@@ -166,9 +168,11 @@ static class Session
                         if (k.StartsWith("t."))
                         {
                             var p = v.Split('|');
+                            if (!int.TryParse(p[0], out int status) || !Enum.IsDefined(typeof(TStatus), status)) continue;
                             var r = App.Results.Get(k.Substring(2));
-                            r.Status = (TStatus)int.Parse(p[0]);
+                            r.Status = (TStatus)status;
                             if (p.Length > 1) r.Note = Unesc(p[1]);
+                            r.Automatic = p.Length > 4 ? p[4] == "1" : r.Key == "disk" && r.Note.StartsWith("automatski (SMART");
                             if (p.Length > 2) r.Details = Unesc(p[2]);
                             if (p.Length > 3 && DateTime.TryParse(p[3], null, System.Globalization.DateTimeStyles.RoundtripKind, out var t)) r.Time = t;
                         }

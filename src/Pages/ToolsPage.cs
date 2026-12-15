@@ -22,13 +22,14 @@ class CommandRunnerForm : Form
         bar.Controls.Add(new UiButton("Kopiraj izlaz", BtnKind.Ghost, () => App.Copy(_out.Text)));
         var head = new Panel { BackColor = Color.White, Padding = new Padding(Theme.S(10)) };
         _state.Location = new Point(Theme.S(12), Theme.S(10));
-        var cmd = Ui.Lbl("> " + file + " " + args, Theme.Small, Theme.Muted);
+        var cmd = Ui.Lbl("> " + file + " " + App.Redact(args), Theme.Small, Theme.Muted);
         cmd.Location = new Point(Theme.S(12), Theme.S(34));
         head.Controls.Add(_state); head.Controls.Add(cmd);
         Ui.AddFill(this, _out);
         Ui.AddTop(this, head, Theme.S(58));
         Ui.AddBottom(this, bar);
         Shown += (s, e) => Start(file, args);
+        FormClosed += (s, e) => _p?.Dispose();
         FormClosing += (s, e) =>
         {
             if (_p != null && !_p.HasExited)
@@ -43,7 +44,7 @@ class CommandRunnerForm : Form
     {
         if (IsDisposed || s == null) return;
         if (InvokeRequired) { try { BeginInvoke((Action)(() => Append(s))); } catch { } return; }
-        _out.AppendText(s.Replace("\r", "") .Replace("\n", Environment.NewLine) + Environment.NewLine);
+        _out.AppendText(App.Redact(s).Replace("\r", "") .Replace("\n", Environment.NewLine) + Environment.NewLine);
     }
 
     void Start(string file, string args)
@@ -53,9 +54,9 @@ class CommandRunnerForm : Form
             var enc = Shell.OemEncoding();
             _p = new Process
             {
-                StartInfo = new ProcessStartInfo(file, args)
+                StartInfo = new ProcessStartInfo(App.SystemTool(file), args)
                 {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                    WorkingDirectory = Environment.SystemDirectory, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                     StandardOutputEncoding = enc, StandardErrorEncoding = enc
                 },
                 EnableRaisingEvents = true
@@ -83,6 +84,7 @@ class CommandRunnerForm : Form
         }
         catch (Exception ex)
         {
+            _p?.Dispose(); _p = null;
             _state.Text = "Greška: " + ex.Message; _state.ForeColor = Theme.Fail;
             _stop.Enabled = false;
         }
@@ -99,15 +101,37 @@ class ToolsPage : Page
 {
     readonly FlowLayoutPanel _flow = new() { AutoScroll = true, WrapContents = true, BackColor = Theme.Bg };
 
+    readonly List<(Card card, string title, FlowLayoutPanel flow)> _groups = new();
+    readonly Label _empty = Ui.Lbl("Nema odgovarajućih alata.", Theme.Base, Theme.Muted);
+
     public ToolsPage()
     {
         Subtitle = "Brzi pristup Windows alatima, drajverima i pripremi laptopa za prodaju";
         Ui.AddFill(this, _flow);
 
+        var bar = Ui.Flow();
+        var filter = Ui.Text("Pronađi alat ili grupu…");
+        filter.Width = Theme.S(280);
+        filter.Margin = new Padding(0, Theme.S(6), Theme.S(6), 0);
+        filter.TextChanged += (s, e) => Filter(filter.Text.Trim());
+        filter.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { filter.Clear(); e.SuppressKeyPress = true; } };
+        bar.Controls.Add(filter);
+        bar.Controls.Add(new UiButton("Očisti filter", BtnKind.Ghost, filter.Clear));
+        var legend = Ui.Lbl("↗  potreban internet", Theme.SmallBold, Theme.Accent);
+        legend.Margin = new Padding(Theme.S(12), Theme.S(10), 0, 0);
+        bar.Controls.Add(legend);
+        Ui.AddTop(this, bar, Theme.S(46));
+
+        Group("Vanjski alati", "Windows i Office • WinUtil • potvrda prije pokretanja", new (string, Action)[]
+        {
+            ("Massgrave (MAS) ↗", () => OnlineTools.Open(OnlineTools.Tool.Mas)),
+            ("Chris Titus (CTT WinUtil) ↗", () => OnlineTools.Open(OnlineTools.Tool.WinUtil))
+        });
+
         Group("Windows licenca", "legalna aktivacija – OEM ključ upisan u BIOS ili kupljeni ključ", new (string, Action)[]
         {
-            ("Aktiviraj ključem iz BIOS-a", ServiceTools.ActivateOem),
-            ("Unesi ključ proizvoda", ServiceTools.EnterKey),
+            ("Aktiviraj ključem iz BIOS-a ↗", ServiceTools.ActivateOem),
+            ("Unesi ključ proizvoda ↗", ServiceTools.EnterKey),
             ("Status licence (slmgr)", ServiceTools.LicenseStatus),
             ("Kopiraj OEM ključ", ServiceTools.CopyOemKey),
             ("Postavke aktivacije", () => App.Launch("ms-settings:activation")),
@@ -124,11 +148,12 @@ class ToolsPage : Page
 
         Group("Prodaja i proizvođač", "naljepnica s barkodom, tekst za oglas, garancija i drajveri", new (string, Action)[]
         {
+            ("Izvještaj za kupca", CustomerReport.Save),
             ("Naljepnica (barkod S/N)", LabelBuilder.OpenLabel),
             ("Tekst za oglas (OLX)", LabelBuilder.ShowAd),
-            ("Garancija (po S/N)", () => Vendor.OpenWarranty(App.Hw)),
-            ("Drajveri proizvođača", () => Vendor.OpenDrivers(App.Hw)),
-            ("Specifikacija modela", ServiceTools.ModelSpecs),
+            ("Garancija (po S/N) ↗", () => Vendor.OpenWarranty(App.Hw)),
+            ("Drajveri proizvođača ↗", () => Vendor.OpenDrivers(App.Hw)),
+            ("Specifikacija modela ↗", ServiceTools.ModelSpecs),
             ("Kopiraj sažetak", () => { if (App.Hw != null) { App.Copy(ReportBuilder.Summary(App.Hw)); App.Main.Toast("Sažetak kopiran."); } }),
         });
 
@@ -150,7 +175,7 @@ class ToolsPage : Page
 
         Group("Windows postavke", "direktni linkovi na postavke", new (string, Action)[]
         {
-            ("Windows Update", () => App.Launch("ms-settings:windowsupdate")),
+            ("Windows Update ↗", () => App.Launch("ms-settings:windowsupdate")),
             ("Aktivacija", () => App.Launch("ms-settings:activation")),
             ("Ekran", () => App.Launch("ms-settings:display")),
             ("Zvuk (klasično)", () => App.Launch("mmsys.cpl")),
@@ -178,8 +203,8 @@ class ToolsPage : Page
             ("Očisti TEMP fajlove", CleanTemp),
             ("Isprazni koš za smeće", EmptyBin),
             ("Čišćenje diska (cleanmgr)", () => App.Launch("cleanmgr.exe")),
-            ("Provjera sistemskih fajlova (SFC)", () => App.Launch("cmd.exe", "/k sfc /scannow", true)),
-            ("DISM popravak slike", () => App.Launch("cmd.exe", "/k DISM /Online /Cleanup-Image /RestoreHealth", true)),
+            ("Provjera sistemskih fajlova (SFC)", () => App.Launch("cmd.exe", "/d /k sfc /scannow", true)),
+            ("DISM popravak slike ↗", () => App.Launch("cmd.exe", "/d /k DISM /Online /Cleanup-Image /RestoreHealth", true)),
             ("Provjera memorije (restart)", () => App.Launch("mdsched.exe")),
             ("Resetuj ovaj PC", () => App.Launch("systemreset.exe", "", true)),
             ("Sysprep → OOBE i ugasi", Sysprep),
@@ -189,7 +214,7 @@ class ToolsPage : Page
         {
             ("Isključi BitLocker (C:)", ServiceTools.BitLockerOff),
             ("BitLocker status", ServiceTools.BitLockerStatus),
-            ("Sinhronizuj sat (internet)", ServiceTools.SyncTime),
+            ("Sinhronizuj sat (internet) ↗", ServiceTools.SyncTime),
             ("Vremenska zona: Sarajevo", ServiceTools.TimeZoneSarajevo),
             ("Reset mreže (Winsock/IP)", ServiceTools.NetworkReset),
             ("Energetski izvještaj (30 s)", ServiceTools.EnergyReport),
@@ -214,7 +239,37 @@ class ToolsPage : Page
             ("Postavke programa", ShowSettings),
             ("O programu", About),
         });
+        _empty.Visible = false;
+        _flow.Controls.Add(_empty);
     }
+
+    internal void Filter(string query)
+    {
+        bool Match(string s) => s.IndexOf(query, StringComparison.CurrentCultureIgnoreCase) >= 0;
+        _flow.SuspendLayout();
+        try
+        {
+            _flow.AutoScrollPosition = Point.Empty;
+            int total = 0;
+            foreach (var (card, title, flow) in _groups)
+            {
+                int count = 0;
+                foreach (Control b in flow.Controls)
+                {
+                    bool show = Match(title) || Match(b.Text);
+                    b.Visible = show;
+                    if (show) count++;
+                }
+                card.Height = GroupHeight(count);
+                card.Visible = count > 0;
+                total += count;
+            }
+            _empty.Visible = total == 0;
+        }
+        finally { _flow.ResumeLayout(true); }
+    }
+
+    static int GroupHeight(int n) => Theme.S(78) + ((n + 1) / 2) * (Theme.S(36) + 2 * Theme.S(3));
 
     void Group(string title, string sub, (string text, Action act)[] items)
     {
@@ -226,11 +281,11 @@ class ToolsPage : Page
             {
                 try { act(); } catch (Exception ex) { Log.Write("Alat '" + text + "': " + ex); App.Main.Toast("Greška: " + ex.Message); }
             })
-            { AutoSize = false, Size = new Size(Theme.S(228), Theme.S(36)), TextAlign = ContentAlignment.MiddleLeft };
+            { AutoSize = false, Size = new Size(Theme.S(226), Theme.S(36)), TextAlign = ContentAlignment.MiddleLeft };
             f.Controls.Add(b);
         }
-        int rows = (items.Length + 1) / 2;
-        c.Height = Theme.S(46) + Theme.S(22) + rows * Theme.S(42) + Theme.S(4);
+        c.Height = GroupHeight(items.Length);
+        _groups.Add((c, title, f));
         Ui.AddFill(c, f);
         c.Margin = new Padding(0, 0, Theme.S(14), Theme.S(14));
         _flow.Controls.Add(c);
@@ -292,7 +347,8 @@ class ToolsPage : Page
     {
         var hw = App.Hw;
         string txt = hw == null ? "Konfiguracija još nije iščitana." :
-            hw.ProblemDevices.Count == 0 ? "✔ Nema uređaja s problemom (svi drajveri instalirani)." :
+            !hw.DevicesChecked ? "Popis uređaja nije dostupan." :
+            hw.ProblemDevices.Count == 0 ? "Nema prijavljenih problema s uređajima." :
             "Uređaji s problemom / bez drajvera:\n\n" + string.Join("\n", hw.ProblemDevices.Select(d => "• " + d)) + "\n\nOtvoriti Upravitelj uređaja?";
         if (hw != null && hw.ProblemDevices.Count > 0)
         {
@@ -301,35 +357,45 @@ class ToolsPage : Page
         else MessageBox.Show(App.Main, txt, "Uređaji", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    void CleanTemp()
+    static bool ConfirmDelete(string text) => MessageBox.Show(App.Main, text, "Potvrda brisanja",
+        MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+    async void CleanTemp()
     {
-        var dirs = new List<string> { Path.GetTempPath() };
-        try { dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp")); } catch { }
+        var roots = new[] { Path.GetTempPath(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") }
+            .Select(p => Path.GetFullPath(p).TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(p => Path.GetFileName(p).Equals("Temp", StringComparison.OrdinalIgnoreCase) ||
+                        Path.GetFileName(p).Equals("Tmp", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (roots.Length == 0 || !ConfirmDelete("Trajno obrisati privremene fajlove starije od 24 sata?\n\n" + string.Join("\n", roots))) return;
         long freed = 0; int files = 0, skipped = 0;
-        Cursor.Current = Cursors.WaitCursor;
-        foreach (var d in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        var cutoff = DateTime.UtcNow.AddDays(-1);
+        void Clean(DirectoryInfo dir)
         {
-            if (!Directory.Exists(d)) continue;
-            IEnumerable<string> all;
-            try { all = Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).ToList(); } catch { continue; }
-            foreach (var f in all)
-            {
-                try { var len = new FileInfo(f).Length; File.Delete(f); freed += len; files++; }
-                catch { skipped++; }
-            }
             try
             {
-                foreach (var sd in Directory.GetDirectories(d).OrderByDescending(x => x.Length))
-                    try { Directory.Delete(sd, true); } catch { }
+                if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) { skipped++; return; }
+                foreach (var item in dir.EnumerateFileSystemInfos())
+                {
+                    try
+                    {
+                        if ((item.Attributes & FileAttributes.ReparsePoint) != 0) { skipped++; continue; }
+                        if (item is DirectoryInfo sub) { Clean(sub); continue; }
+                        if (item.LastWriteTimeUtc >= cutoff) { skipped++; continue; }
+                        long len = ((FileInfo)item).Length;
+                        item.Delete(); freed += len; files++;
+                    }
+                    catch { skipped++; }
+                }
             }
-            catch { }
+            catch { skipped++; }
         }
-        Cursor.Current = Cursors.Default;
-        MessageBox.Show(App.Main, $"Obrisano {files} fajlova ({Ui.FmtBytes(freed)}).\nPreskočeno (u upotrebi): {skipped}.", "Čišćenje TEMP", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        await Task.Run(() => { foreach (var p in roots) Clean(new DirectoryInfo(p)); });
+        if (!IsDisposed) MessageBox.Show(App.Main, $"Obrisano {files} fajlova ({Ui.FmtBytes(freed)}).\nPreskočeno: {skipped}.", "Čišćenje TEMP", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     void EmptyBin()
     {
+        if (!ConfirmDelete("Trajno isprazniti koš za smeće na svim diskovima?")) return;
         int hr = Native.SHEmptyRecycleBin(App.Main.Handle, null, 0x1 | 0x2 | 0x4);
         App.Main.Toast(hr == 0 || hr == -2147418113 ? "Koš za smeće ispražnjen." : $"Koš: kod 0x{hr:X8}");
     }
@@ -400,6 +466,7 @@ class ToolsPage : Page
         }
         var tech = Ui.Text("ime i prezime"); tech.Text = Settings.Technician; tech.Width = Theme.S(280);
         Row("Tehničar:", tech);
+        Row("Profil modela:", Ui.Lbl(Settings.ProfileName, Theme.SmallBold, Theme.Accent));
         var sep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(280) };
         sep.Items.AddRange(new object[] { "; (tačka-zarez – Excel BiH/EU)", ", (zarez – Excel US)", "TAB" });
         sep.SelectedIndex = Settings.CsvSeparator == "," ? 1 : Settings.CsvSeparator == "\t" ? 2 : 0;
@@ -437,7 +504,7 @@ class ToolsPage : Page
         MessageBox.Show(App.Main,
             "LaptopTester " + Program.Version + "\n\nPrenosivi alat za iščitavanje konfiguracije, testiranje i inventar laptopa.\n" +
             "Radi bez instalacije (.NET Framework 4.7.2+ ugrađen u Windows 10/11).\n\n" +
-            "Prečice: Ctrl+S spremi izvještaj · F5 ponovo iščitaj · Ctrl+1…8 stranice\n\n" +
+            "Prečice: Ctrl+S spremi izvještaj · F5 ponovo iščitaj · Ctrl+1…9 stranice\n\n" +
             "Folder programa: " + AppPaths.ExeDir,
             "O programu", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }

@@ -196,9 +196,9 @@ class NetworkPage : Page
         Ui.AddTop(wf, wb);
 
         var tools = new Card("Testovi veze");
-        var tb = Ui.Flow(true); tb.Height = Theme.S(90);
-        tb.Controls.Add(new UiButton("Ping test", BtnKind.Primary, PingTest));
-        tb.Controls.Add(new UiButton("Brzina interneta (25 MB)", BtnKind.Secondary, SpeedTest));
+        var tb = Ui.Flow(true); tb.AutoSize = true;
+        tb.Controls.Add(new UiButton("Ping test ↗", BtnKind.Primary, PingTest));
+        tb.Controls.Add(new UiButton("Brzina interneta (25 MB) ↗", BtnKind.Secondary, SpeedTest));
         tb.Controls.Add(new UiButton("Info o IP konfiguraciji", BtnKind.Secondary, () => RunCmd("ipconfig.exe", "/all")));
         tb.Controls.Add(new UiButton("Bluetooth postavke", BtnKind.Ghost, () => App.Launch("ms-settings:bluetooth")));
         tb.Controls.Add(new UiButton("Mrežne veze", BtnKind.Ghost, () => App.Launch("ncpa.cpl")));
@@ -315,7 +315,8 @@ class NetworkPage : Page
                 using (var s = resp.GetResponseStream())
                 {
                     var buf = new byte[65536]; int n;
-                    while ((n = s.Read(buf, 0, buf.Length)) > 0) total += n;
+                    while (total < 25000000 && (n = s.Read(buf, 0, (int)Math.Min(buf.Length, 25000000 - total))) > 0) total += n;
+                    if (total != 25000000) throw new IOException("Preuzimanje nije završeno.");
                 }
                 double secs = sw.Elapsed.TotalSeconds;
                 Out($"Preuzeto {total / 1e6:0.0} MB za {secs:0.0} s  →  {total * 8 / 1e6 / secs:0.0} Mbit/s");

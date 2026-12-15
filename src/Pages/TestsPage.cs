@@ -192,9 +192,16 @@ class TestsPage : Page
         Refresh2();
     }
 
+    public void ApplyProfile()
+    {
+        BuildManual();
+        App.Main?.SetSubtitle(this, "Profil • " + Settings.ProfileName + "   ·   portovi, tastatura i ručne provjere");
+        Refresh2();
+    }
+
     void BuildManual()
     {
-        _manualList.Controls.Clear();
+        while (_manualList.Controls.Count > 0) _manualList.Controls[0].Dispose();
         foreach (var name in Settings.ManualChecks)
         {
             var row = new ManualRow(name) { Dock = DockStyle.Top };

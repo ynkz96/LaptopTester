@@ -63,7 +63,7 @@ class PerfResult
 {
     public DateTime Start = DateTime.Now, End;
     public string Profile = "";
-    public bool Stopped;
+    public bool Stopped, Incomplete;
 
     // Sistem i napajanje
     public bool AcOnline = true, BatterySaver, HasBattery;

@@ -30,7 +30,7 @@ static class HwCollector
         Step("Baterija", () => CollectBattery(hw));
         Step("Mreža i bežično", () => CollectNetwork(hw, pnp));
         Step("Zvuk", () => CollectAudio(hw));
-        Step("Ostali uređaji", () => CollectDevices(hw, pnp));
+        Step("Ostali uređaji", () => { CollectDevices(hw, pnp); hw.DevicesChecked = pnp.Count > 0; });
         Step("Windows i aktivacija", () => CollectWindows(hw));
         Step("Sigurnost i vlasništvo", () => SecurityProbe.CollectSecurity(hw));
         Step("Stabilnost (dnevnik događaja)", () => SecurityProbe.CollectStability(hw));
@@ -331,8 +331,10 @@ static class HwCollector
         // Particije + BitLocker
         var bl = Wmi.Query("SELECT DriveLetter, ProtectionStatus FROM Win32_EncryptableVolume", @"root\cimv2\Security\MicrosoftVolumeEncryption");
         var blOn = new List<string>();
+        int volumes = 0, unprotected = 0;
         foreach (var ld in Wmi.Query("SELECT DeviceID, Size, FreeSpace, FileSystem, VolumeName FROM Win32_LogicalDisk WHERE DriveType = 3"))
         {
+            volumes++;
             string id = Wmi.Str(ld, "DeviceID");
             long size = Wmi.Long(ld, "Size"), free = Wmi.Long(ld, "FreeSpace");
             string v = $"{Ui.FmtBytes(size, 0)}, slobodno {Ui.FmtBytes(free, 0)} ({(size > 0 ? free * 100 / size : 0)} %) · {Wmi.Str(ld, "FileSystem")}";
@@ -342,11 +344,11 @@ static class HwCollector
             {
                 long ps = Wmi.Long(b, "ProtectionStatus", 2);
                 if (ps == 1) { v += " · BitLocker: UKLJUČEN"; lv = Lvl.Warn; blOn.Add(id); }
-                else if (ps == 0) v += " · BitLocker: isključen";
+                else if (ps == 0) { v += " · BitLocker: zaštita isključena"; unprotected++; }
             }
             s.Add("Particija " + id, v, lv);
         }
-        h.Set("BitLocker", blOn.Count > 0 ? "Uključen (" + string.Join(", ", blOn) + ")" : (h.IsAdmin ? "Isključen" : "Nepoznato"));
+        h.Set("BitLocker", blOn.Count > 0 ? "Uključen (" + string.Join(", ", blOn) + ")" : (volumes > 0 && unprotected == volumes ? "Isključen" : "Nepoznato"));
 
         var internals = h.Disks.Where(d => !d.External).ToList();
         h.Set("Storage", string.Join(" + ", internals.Select(d => $"{Ui.FmtDisk(d.Size)} {d.TypeText}".Trim())));
@@ -754,7 +756,7 @@ static class HwCollector
         var sls = Wmi.First("SELECT OA3xOriginalProductKey, OA3xOriginalProductKeyDescription FROM SoftwareLicensingService");
         string oem = Wmi.Str(sls, "OA3xOriginalProductKey");
         string oemDesc = Wmi.Str(sls, "OA3xOriginalProductKeyDescription");
-        s.Add("OEM ključ u BIOS-u", oem.Length > 0 ? oem : "Nema (nema ugrađene licence)", oem.Length > 0 ? Lvl.Good : Lvl.Normal);
+        s.Add("OEM ključ u BIOS-u", oem.Length > 0 ? App.Redact(oem) : "Nema (nema ugrađene licence)", oem.Length > 0 ? Lvl.Good : Lvl.Normal);
         if (oemDesc.Length > 0) s.Add("OEM licenca – edicija", oemDesc);
         h.Set("OemKey", oem);
         h.Set("OemKeyEdition", oemDesc);

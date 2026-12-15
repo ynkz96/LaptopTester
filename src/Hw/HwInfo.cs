@@ -59,7 +59,7 @@ class HwInfo
     public List<string> Cameras = new();
     public List<string> BluetoothRadios = new();
     public List<string> WifiAdapters = new();
-    public bool IsAdmin;
+    public bool IsAdmin, DevicesChecked;
     public int TouchPoints;
 
     public string Get(string k) => S.TryGetValue(k, out var v) ? v : "";

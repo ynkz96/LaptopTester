@@ -154,13 +154,13 @@ static class MemBench
     }
 
     /// <summary>Upiše uzorke u veliki dio slobodne memorije, pa SVE provjeri (upis cijelog bloka prije provjere → keš ne može sakriti grešku).</summary>
-    public static void Integrity(PerfResult r, int pct, int passes, Action<double, string> progress, Func<bool> cancel)
+    public static void Integrity(PerfResult r, int pct, int passes, Action<double, string> progress, Func<bool> cancel, long maxBytes = long.MaxValue)
     {
         var chunks = new List<long[]>();
         const int chunkLongs = 4 * 1024 * 1024; // 32 MB
         try
         {
-            long target = (long)(AvailPhys() * pct / 100.0);
+            long target = Math.Min(maxBytes, (long)(AvailPhys() * pct / 100.0));
             if (IntPtr.Size == 4) target = Math.Min(target, 1L << 30);
             long allocated = 0;
             while (allocated + chunkLongs * 8L <= target && !cancel())
@@ -172,6 +172,7 @@ static class MemBench
             r.RamTestedBytes = allocated;
             long errors = 0; string first = null;
             int nc = chunks.Count;
+            if (nc == 0) return;
             long stepTotal = (long)passes * nc * 2, stepDone = 0;
             var po = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount };
             for (int pass = 0; pass < passes && !cancel(); pass++)

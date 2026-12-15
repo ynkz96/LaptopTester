@@ -306,6 +306,20 @@ class PerfPage : Page
     readonly UiButton _tabF, _tabK, _save, _copy;
     readonly Panel _resultsHost = new() { BackColor = Color.White };
     PerfSuite _suite;
+    bool _closeAfterTest;
+
+    public bool WaitForStop()
+    {
+        if (_suite == null) return false;
+        if (_closeAfterTest) return true;
+        if (MessageBox.Show(App.Main, "Analiza je u toku. Prekinuti je i zatvoriti program nakon vraćanja postavki grafike?",
+            "Performanse", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+        {
+            _closeAfterTest = true;
+            Toggle();
+        }
+        return true;
+    }
     PerfResult _last;
     string _lastFile;
     static readonly int[] StressMins = { 0, 1, 3, 5, 10, 15, 30, 60 };
@@ -431,6 +445,7 @@ class PerfPage : Page
             new Finding(FSev.Info, "RAM", "5. RAM memorija", "Brzina čitanja/pisanja, latencija, single/dual-channel, brzina modula i provjera grešaka u velikom dijelu memorije različitim uzorcima."),
             new Finding(FSev.Info, "Grafika", "6. Grafika", "3D benchmark u pregledniku (WebGL, hardversko ubrzanje), provjera grešaka u iscrtavanju, test grafičke memorije i pad performansi pod opterećenjem. Kod laptopa s dvije grafike testira obje."),
             new Finding(FSev.Info, "Hlađenje", "7. Procesor + grafika zajedno", "Najteži scenarij (kao igre): da li laptop izdrži puno opterećenje bez grešaka, pregrijavanja i pada snage."),
+            new Finding(FSev.Info, "Poređenje", "Prije i poslije servisa", "Ponovite isti test na istom laptopu i istom načinu napajanja. Ovdje će se prikazati prethodne i nove vrijednosti."),
             new Finding(FSev.Info, "Poređenje", "Poređenje s istim modelom", "Svaki rezultat se čuva u Izvjestaji\\performanse.csv. Kad testirate više komada istog modela (npr. 20× Dell 5510), program automatski kaže da li je neki komad slabiji od ostalih."),
         });
     }
@@ -503,6 +518,7 @@ class PerfPage : Page
     void OnFinished(PerfSuite s)
     {
         _suite = null;
+        if (_closeAfterTest) App.Main.BeginInvoke((Action)App.Main.Close);
         App.SetKeepAwake(Settings.KeepAwake);
         _start.Enabled = true; _start.Text = "Pokreni kompletnu analizu"; _start.Glyph = G.Play; _start.Kind = BtnKind.Primary;
         SetConfigEnabled(true);
@@ -511,7 +527,7 @@ class PerfPage : Page
         _last = r;
         var v = r.Verdict;
         _banner.Sev = v;
-        _banner.Title = r.Stopped ? "Test je prekinut – djelimični rezultati" : v == FSev.Bad ? "Pronađeni su problemi" : v == FSev.Warn ? "Ispravno, uz napomene" : "Sve ispravno";
+        _banner.Title = r.Stopped ? "Test je prekinut – djelimični rezultati" : r.Incomplete ? "Analiza nije potpuna • provjerite nalaze" : v == FSev.Bad ? "Pronađeni su problemi" : v == FSev.Warn ? "Ispravno, uz napomene" : "Sve ispravno";
         _banner.Sub = PerfAnalyzer.Summary(r);
         _banner.Areas = new[] { "Napajanje", "Procesor", "Hlađenje", "RAM", "Grafika" }
             .Where(a => r.Findings.Any(f => f.Area == a)).Select(a => (a, r.AreaSev(a))).ToList();
@@ -522,7 +538,7 @@ class PerfPage : Page
         try
         {
             Directory.CreateDirectory(AppPaths.ReportsDir);
-            _lastFile = Path.Combine(AppPaths.ReportsDir, $"Performanse_{AppPaths.Safe(App.Hw?.DisplayName ?? "laptop", 40)}_{AppPaths.Safe(App.Hw?.Get("Serial") ?? "", 24)}_{r.Start:yyyyMMdd_HHmm}.html");
+            _lastFile = Path.Combine(AppPaths.ReportsDir, $"Performanse_{AppPaths.Safe(App.Hw?.DisplayName ?? "laptop", 40)}_{AppPaths.Safe(App.Hw?.Get("Serial") ?? "", 24)}_{r.Start:yyyyMMdd_HHmmss_fff}.html");
             File.WriteAllText(_lastFile, PerfAnalyzer.ToHtml(r), new UTF8Encoding(true));
             _save.Enabled = true;
         }
@@ -532,27 +548,30 @@ class PerfPage : Page
     }
 
     /// <summary>Upisuje rezultat u izvještaj (testovi Procesor, RAM, Grafika).</summary>
-    void RecordResults(PerfSuite s)
+    internal static void RecordResults(PerfSuite s)
     {
         var r = s.R;
         string details = PerfAnalyzer.ToText(r);
         bool Done(string key) => s.Phases.Any(p => p.Key == key && p.State >= 2 && p.State <= 4);
         string Notes(params string[] areas) => string.Join("; ", r.Findings.Where(f => areas.Contains(f.Area) && f.Sev >= FSev.Warn).Select(f => f.Title));
-        if (Done("cpu") || Done("stress"))
+        bool Failed(params string[] keys) => s.Phases.Any(p => p.Failed && keys.Contains(p.Key));
+        if (Done("cpu") || Done("stress") || Failed("cpu", "stress"))
         {
-            bool bad = r.Findings.Any(f => (f.Area == "Procesor" || f.Area == "Hlađenje") && f.Sev == FSev.Bad);
+            bool bad = r.CpuErrors > 0 || r.ComboErrors > 0 || r.Findings.Any(f => (f.Area == "Procesor" || f.Area == "Hlađenje") && f.Sev == FSev.Bad);
             string n = Notes("Procesor", "Hlađenje", "Napajanje");
-            App.Results.Set("cpu", bad ? TStatus.Fail : TStatus.Pass,
-                $"{r.SingleScore:0}/{r.MultiScore:0} bod." + (r.Sustained > 0 ? $", održivost {r.Sustained * 100:0} %" : "") + (r.MaxTemp > 0 ? $", maks. {r.MaxTemp:0} °C" : "") + (n.Length > 0 ? " – " + n : ""), details);
+            App.Results.Set("cpu", bad ? TStatus.Fail : Failed("cpu", "stress", "an") ? TStatus.None : TStatus.Pass,
+                (r.MultiScore > 0 ? $"{r.SingleScore:0}/{r.MultiScore:0} bod." : "CPU stres") + (r.Sustained > 0 ? $", održivost {r.Sustained * 100:0} %" : "") + (r.MaxTemp > 0 ? $", maks. {r.MaxTemp:0} °C" : "") + (n.Length > 0 ? " – " + n : ""), details);
         }
-        if (Done("ram"))
-            App.Results.Set("ram", r.RamErrors > 0 || r.Findings.Any(f => f.Area == "RAM" && f.Sev == FSev.Bad) ? TStatus.Fail : TStatus.Pass,
+        if (Done("ram") || Failed("ram"))
+            App.Results.Set("ram", r.RamErrors > 0 || r.Findings.Any(f => f.Area == "RAM" && f.Sev == FSev.Bad) ? TStatus.Fail : Failed("ram", "an") ? TStatus.None : TStatus.Pass,
                 $"{r.RamRead:0.0} GB/s, {Ui.FmtBytes(r.RamTestedBytes)}×{r.RamPassesDone}, greške: {r.RamErrors}" + (Notes("RAM") is var rn && rn.Length > 0 ? " – " + rn : ""), details);
+        if (Failed("gpu") && !r.Gpu.Any(g => g.Ran))
+            App.Results.Set("gpu", TStatus.None, "Test nije dovršen", details);
         if (Done("gpu") && r.Gpu.Any(g => g.Ran))
         {
             var g = r.Gpu.Last(x => x.Ran);
             bool bad = r.Findings.Any(f => f.Area == "Grafika" && f.Sev == FSev.Bad);
-            App.Results.Set("gpu", bad ? TStatus.Fail : TStatus.Pass,
+            App.Results.Set("gpu", bad ? TStatus.Fail : Failed("gpu", "an") ? TStatus.None : TStatus.Pass,
                 $"{Ui.CleanName(g.Renderer)}: {g.Score:0} bod." + (g.Sustained > 0 ? $", održivost {Math.Min(100, g.Sustained * 100):0} %" : "") + $", greške {g.HashErrors + g.VramErrors}" + (Notes("Grafika") is var gn && gn.Length > 0 ? " – " + gn : ""), details);
         }
     }

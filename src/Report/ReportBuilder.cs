@@ -43,7 +43,7 @@ static class ReportBuilder
         A("LTE/WWAN", hw?.Get("Wwan"));
         A("Windows", hw?.Get("WindowsShort"));
         A("Aktivacija", hw?.Get("Activation"));
-        A("OEM ključ (BIOS)", hw?.Get("OemKey"));
+        A("OEM ključ (BIOS)", App.Redact(hw?.Get("OemKey")));
         A("BitLocker", hw?.Get("BitLocker"));
         A("BIOS lozinka", hw?.Get("BiosPassword"));
         A("Autopilot / MDM", string.Join("; ", new[] { hw?.Get("Autopilot"), hw?.Get("Mdm"), hw?.Get("AzureAd") }.Where(x => x?.StartsWith("Da") == true)).Replace("Da – ", "") is var am && am.Length > 0 ? am : (hw?.Get("Autopilot").Length > 0 ? "Ne" : ""));
@@ -252,16 +252,22 @@ static class ReportBuilder
         return sb.ToString();
     }
 
+    public static string ExcelCell(string value)
+    {
+        var s = (value ?? "").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ").Trim();
+        return s.Length > 1 && "=+-@".Contains(s[0]) ? "'" + s : s;
+    }
+
     static string Csv(string v, string sep)
     {
-        v = (v ?? "").Replace("\r", " ").Replace("\n", " ");
+        v = ExcelCell(v);
         if (v.Contains(sep) || v.Contains("\"") || v.StartsWith(" ")) v = "\"" + v.Replace("\"", "\"\"") + "\"";
         return v;
     }
 
     public static string CsvHeader(HwInfo hw, string sep) => string.Join(sep, Row(hw).Select(x => Csv(x.Key, sep)));
     public static string CsvLine(HwInfo hw, string sep) => string.Join(sep, Row(hw).Select(x => Csv(x.Value, sep)));
-    public static string TsvRow(HwInfo hw) => string.Join("\t", Row(hw).Select(x => (x.Value ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ")));
+    public static string TsvRow(HwInfo hw) => string.Join("\t", Row(hw).Select(x => ExcelCell(x.Value)));
     public static string TsvHeader(HwInfo hw) => string.Join("\t", Row(hw).Select(x => x.Key));
 
     /// <summary>Snima izvještaj u izabranim formatima. Vraća listu kreiranih fajlova.</summary>
@@ -272,7 +278,7 @@ static class ReportBuilder
         try
         {
             Directory.CreateDirectory(AppPaths.ReportsDir);
-            string baseName = $"{DateTime.Now:yyyy-MM-dd_HHmm}_{AppPaths.Safe(hw?.DisplayName, 40)}_{AppPaths.Safe(hw?.Get("Serial"), 30)}";
+            string baseName = $"{DateTime.Now:yyyy-MM-dd_HHmmss_fff}_{AppPaths.Safe(hw?.DisplayName, 40)}_{AppPaths.Safe(hw?.Get("Serial"), 30)}";
             string Path0(string ext) => Path.Combine(AppPaths.ReportsDir, baseName + ext);
             var utf8 = new UTF8Encoding(true);
             if (Settings.FmtTxt) { File.WriteAllText(Path0(".txt"), Text(hw), utf8); files.Add(Path0(".txt")); }
@@ -292,7 +298,7 @@ static class ReportBuilder
                         if (first.TrimStart('﻿') != header)
                         {
                             // Druga verzija kolona -> novi fajl da se ne pokvari postojeći
-                            csv = Path.Combine(AppPaths.ReportsDir, $"inventar_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+                            csv = Path.Combine(AppPaths.ReportsDir, $"inventar_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.csv");
                             exists = false;
                         }
                     }
@@ -305,7 +311,7 @@ static class ReportBuilder
                 catch (IOException)
                 {
                     // inventar.csv je vjerovatno otvoren u Excelu
-                    string alt = Path.Combine(AppPaths.ReportsDir, $"inventar_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+                    string alt = Path.Combine(AppPaths.ReportsDir, $"inventar_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.csv");
                     File.WriteAllText(alt, header + Environment.NewLine + CsvLine(hw, sep) + Environment.NewLine, new UTF8Encoding(true));
                     files.Add(alt);
                     error = "inventar.csv je zaključan (otvoren u Excelu?) – red je spremljen u " + Path.GetFileName(alt);

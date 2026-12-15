@@ -42,7 +42,7 @@ static class Native
 
     // --- Files / devices ---
     public const uint GENERIC_READ = 0x80000000, GENERIC_WRITE = 0x40000000;
-    public const uint FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, OPEN_EXISTING = 3, CREATE_ALWAYS = 2;
+    public const uint FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, OPEN_EXISTING = 3, CREATE_NEW = 1;
     public const uint FILE_FLAG_NO_BUFFERING = 0x20000000, FILE_FLAG_DELETE_ON_CLOSE = 0x04000000, FILE_FLAG_WRITE_THROUGH = 0x80000000;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]

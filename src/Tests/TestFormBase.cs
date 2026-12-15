@@ -161,6 +161,6 @@ class ResultStrip : Panel
         if (IsDisposed) return;
         var r = App.Results.Get(_key);
         _chip.Set(TestResults.Text(r.Status), TestResults.Level(r.Status));
-        if (!_note.Focused) _note.Text = r.Note;
+        if (!_note.Focused) _note.Text = r.Automatic ? "" : r.Note;
     }
 }

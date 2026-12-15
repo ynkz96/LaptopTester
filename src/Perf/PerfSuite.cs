@@ -3,6 +3,7 @@ namespace LaptopTester;
 class PerfPhase
 {
     public string Key = "", Title = "", Detail = "", Area = "";
+    public bool Failed;
     public int State;          // 0 čeka, 1 radi, 2 gotovo, 3 napomena, 4 problem, 5 preskočeno
     public double Progress;
     public TimeSpan Took;
@@ -92,7 +93,14 @@ sealed class PerfSuite
                         case "an": PhaseAnalyze(p); break;
                     }
                 }
-                catch (Exception ex) { Log.Write($"Perf faza {p.Key}: {ex}"); p.Detail = "Greška: " + ex.Message; }
+                catch (Exception ex)
+                {
+                    Log.Write($"Perf faza {p.Key}: {ex}");
+                    StopLoad();
+                    p.Failed = R.Incomplete = true;
+                    Set(p, 3, "Greška: " + ex.Message);
+                    if (p.Key == "an") R.Findings.Add(new Finding(FSev.Warn, "Sistem", "Analiza nije dovršena", p.Detail));
+                }
                 p.Took = sw.Elapsed;
                 if (p.State == 1) Set(p, _cancel && p.Key != "an" ? 5 : 2, null, 1);
             }
@@ -144,8 +152,8 @@ sealed class PerfSuite
     {
         _lastUnits = 0; _lastT = 0; _peakRate = 0;
         var l = new CpuLoad(threads);
-        l.Start(pr);
         _active = l;
+        l.Start(pr);
     }
     CpuLoad StopLoad() { var l = _active; _active = null; l?.Stop(); Thread.Sleep(200); return l; }
 
@@ -371,9 +379,33 @@ sealed class PerfSuite
 
     void PhaseAnalyze(PerfPhase p)
     {
+        R.Stopped = _cancel;
+        foreach (var ph in Phases.Where(x => x.State == 2))
+        {
+            bool missing = ph.Key switch
+            {
+                "cpu" => R.MultiScore <= 0 || R.SingleScore <= 0 || R.Bench.Any(b => b.Single <= 0 || b.Multi <= 0),
+                "stress" => R.CpuUnitsChecked <= 0,
+                "ram" => R.RamRead <= 0 || R.RamWrite <= 0 || R.RamLatency <= 0 || R.RamTestedBytes <= 0 || R.RamPassesDone < Prof.RamPasses,
+                "gpu" => R.Gpu.Count == 0 || R.Gpu.Any(g => !g.Ran || g.Aborted || g.Error.Length > 0 || g.Score <= 0),
+                "combo" => !R.ComboRan || R.ComboGpu.Error.Length > 0 || R.ComboGpu.Score <= 0,
+                _ => false
+            };
+            if (missing)
+            {
+                R.Incomplete = ph.Failed = true;
+                Set(ph, 3, "Nepotpuno mjerenje • " + ph.Detail);
+            }
+        }
         PerfAnalyzer.CompareHistory(R);
         PerfAnalyzer.Analyze(R);
-        if (!_cancel) PerfAnalyzer.SaveHistory(R);
+        foreach (var failed in Phases.Where(x => x.Failed))
+            R.Findings.Add(new Finding(FSev.Warn, failed.Area, failed.Title + " • nepotpuno", failed.Detail));
+        if (!_cancel && !R.Incomplete)
+        {
+            ServiceComparison.Update(R);
+            PerfAnalyzer.SaveHistory(R);
+        }
         // obojeni status svake faze prema nalazima
         foreach (var ph in Phases.Where(x => x.State == 2 && x.Area.Length > 0))
         {

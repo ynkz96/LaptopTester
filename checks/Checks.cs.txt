@@ -1,0 +1,189 @@
+using System.Globalization;
+
+namespace LaptopTester;
+
+static class Checks
+{
+    static int count;
+    static void Check(bool ok, string title)
+    {
+        if (!ok) throw new Exception(title);
+        Console.WriteLine("OK " + ++count + "  " + title);
+    }
+
+    static IEnumerable<Control> Children(Control parent)
+    {
+        foreach (Control c in parent.Controls)
+        {
+            yield return c;
+            foreach (var child in Children(c)) yield return child;
+        }
+    }
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Theme.Init();
+            Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("bs-Latn-BA");
+            var root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "check-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(root);
+            AppPaths.ExeDir = root;
+            AppPaths.ReportsDir = root;
+            AppPaths.SessionsDir = Path.Combine(root, ".sesije");
+            AppPaths.SettingsFile = Path.Combine(root, "LaptopTester.ini");
+            AppPaths.PortableWritable = true;
+            if (args.Contains("hardware"))
+            {
+                var actual = HwCollector.Collect(step => Console.WriteLine(step));
+                Console.WriteLine($"Sections={actual.Sections.Count}, disks={actual.Disks.Count}, warnings={actual.Warnings.Count}, admin={actual.IsAdmin}");
+                Console.WriteLine("Available: " + string.Join(", ", new[] { "Cpu", "ModelName", "Ram", "Gpu", "Storage", "WindowsShort", "BatteryHealth" }.Where(k => actual.Get(k).Length > 0)));
+                Check(actual.Sections.Count > 0 && actual.Get("Cpu").Length > 0, "Read hardware");
+                return 0;
+            }
+            var h = App.Hw = new HwInfo();
+            h.Set("Manufacturer", "Lenovo"); h.Set("ModelName", "Model <Test>"); h.Set("Serial", "SN-0001");
+            h.Set("BatteryHealth", "85 %"); h.Set("Cpu", "CPU Test");
+            const string key = "ABCDE-12345-ABCDE-67890-ZYXWV";
+            h.Set("OemKey", key);
+            h.Set("Wifi", "SECRET-SSID");
+            var section = new InfoSection("Windows");
+            section.Add("Korisnik", "SECRET-USER"); section.Add("OEM", App.Redact(key));
+            h.Sections.Add(section);
+            App.Meta.Notes = "=SECRET-NOTE";
+            Settings.Technician = "SECRET-TECH";
+            Settings.CsvSeparator = "\t";
+            Settings.Save(); Settings.CsvSeparator = ","; Settings.Load();
+            Check(Settings.CsvSeparator == "\t", "TAB settings");
+            Settings.SelectModel(h);
+            Settings.KeyboardNumpad = true;
+            Settings.Ports = new() { "Test:USB" };
+            Settings.ManualChecks = new() { "Hinge" };
+            Settings.Save();
+            var other = new HwInfo(); other.Set("ModelName", "Other");
+            Settings.SelectModel(other);
+            Check(!Settings.KeyboardNumpad && Settings.Ports.Count > 1 && Settings.ManualChecks.Count > 1, "Model isolation");
+            Settings.SelectModel(h);
+            Check(Settings.KeyboardNumpad && Settings.Ports.Single() == "Test:USB" && Settings.ManualChecks.Single() == "Hinge", "Model reload");
+            Check(App.Results.Tests.Count() == 13, "Test list");
+            App.Results.Set("mic", TStatus.Fail, "SECRET-MIC", "SECRET-DETAIL");
+            App.Results.Set("display", TStatus.Skip);
+            App.Results.Set("keyboard", TStatus.Pass);
+            var customer = CustomerReport.Html(h);
+            Check(!customer.Contains("SECRET") && !customer.Contains(key) && !customer.Contains("ZYXWV"), "Customer privacy");
+            Check(customer.Contains("&lt;Test&gt;") && customer.Contains("Neispravno") && customer.Contains("Nije testirano") && customer.Contains("N/A"), "HTML and statuses");
+            File.WriteAllText(Path.Combine(root, "customer.html"), customer);
+            Check(!new[] { ReportBuilder.Html(h), ReportBuilder.Text(h), ReportBuilder.Json(h), ReportBuilder.TsvRow(h), ReportBuilder.CsvLine(h, ";") }.Any(s => s.Contains(key)), "OEM redaction");
+            Check(ReportBuilder.TsvRow(h).EndsWith("'=SECRET-NOTE") && ReportBuilder.CsvLine(h, ";").EndsWith("'=SECRET-NOTE"), "Excel formula");
+            Settings.FmtJson = true;
+            var paths = ReportBuilder.Save(h, out var error);
+            Check(error == null && paths.Count == 4 && paths.All(File.Exists), "TXT/JSON/CSV/HTML");
+            using (File.Open(Path.Combine(root, "inventar.csv"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var alt = ReportBuilder.Save(h, out error);
+                Check(error != null && alt.Any(x => x.Contains("inventar_")), "Locked CSV");
+            }
+            App.Results.Get("mic").Status = TStatus.None;
+            Session.Load(h.Get("Serial"));
+            Check(App.Results.Get("mic").Status == TStatus.Fail, "Restore session");
+            Check(OverviewPage.Intake(h).SelectMany(s => s.Items).Any(i => i.K.StartsWith("Nije testirano") && i.V.Contains("Portovi")), "Intake pending");
+            Check(App.SystemTool("powershell.exe") == App.PowerShell && File.Exists(App.PowerShell) && Path.IsPathRooted(App.SystemTool("cmd.exe")), "System paths");
+            foreach (var tool in new[] { OnlineTools.Tool.Mas, OnlineTools.Tool.WinUtil })
+            {
+                var psi = OnlineTools.StartInfo(tool);
+                Check(psi.Verb == "runas" && psi.FileName == App.PowerShell && psi.Arguments.Contains(tool == OnlineTools.Tool.Mas ? "https://get.activated.win" : "https://christitus.com/win") && !psi.Arguments.Contains("Bypass"), "Launcher " + tool);
+                File.WriteAllText(Path.Combine(root, tool + ".txt"), psi.Arguments.Split('"')[1]);
+            }
+            Check(SwCatalog.Load().Count > 40, "App catalog");
+            File.AppendAllText(SwCatalog.FilePath, "\nInvalid|Bad|Foo --extra\n");
+            Check(!SwCatalog.Load().Any(x => x.Name == "Bad"), "Catalog ID filter");
+            Check(KeyLayout.Build(true,true).Count > KeyLayout.Build(false,false).Count, "Keyboard layout");
+            Check(CpuBench.InitVerify() && CpuBench.Check(1, CpuBench.StressUnit(CpuBench.SeedOf(1))) && !CpuBench.Check(1,0), "CPU validation");
+            foreach (var d in CpuBench.Defs()) Check(CpuBench.Run(d,1,40) > 0, d.Name);
+            Check(CpuBench.Score(new[] { (1.0, 1.0) }) == 1000, "CPU score");
+            var mem = new PerfResult();
+            MemBench.Integrity(mem, 0, 1, (f,s) => {}, () => false);
+            Check(mem.RamTestedBytes == 0 && mem.RamPassesDone == 0, "Zero RAM");
+            MemBench.Integrity(mem, 30, 2, (f,s) => {}, () => false, 32L << 20);
+            Check(mem.RamTestedBytes == (32L << 20) && mem.RamPassesDone == 2 && mem.RamErrors == 0, "RAM 32 MiB, two passes");
+            string sentinel = Path.Combine(root,"LaptopTester_brzina.tmp");
+            File.WriteAllText(sentinel,"keep");
+            var cancelled = DiskBench.Run(root,4,(s,f) => {},new CancellationToken(true));
+            Check(cancelled.Error != null && File.ReadAllText(sentinel) == "keep", "Disk cancellation");
+            var disk = DiskBench.Run(root,4,(s,f) => {},CancellationToken.None);
+            Check(disk.Error == null && disk.SeqReadMBs > 0 && disk.Rnd4kIops > 0 && File.ReadAllText(sentinel) == "keep" && Directory.GetFiles(root,"*.tmp").Length == 1, "Disk 4 MiB: " + disk.Error);
+            var r = new PerfResult { CpuName = "CPU", Profile = "Quick", MultiScore = 1200, GHzStart = 4, GHzEnd = 3, MaxTemp = 85, CpuUnitsChecked = 10, StressSec = 60 };
+            ServiceComparison.Update(r);
+            r.Findings.Clear(); r.MaxTemp = 75; r.MultiScore = 1300; r.GHzEnd = 3.5;
+            ServiceComparison.Update(r);
+            Check(r.Findings.Single().What.Contains("85 → 75") && r.Findings.Single().What.Contains("1200 → 1300") && r.Findings.Single().What.Contains("Pad takta"), "Before/after");
+            h.Set("Serial","SN-0002"); r.Findings.Clear(); ServiceComparison.Update(r);
+            Check(!r.Findings.Single().What.Contains("→"), "Separate serial");
+            r.Findings.Clear(); r.Stopped = true; PerfAnalyzer.Analyze(r); PerfAnalyzer.SaveHistory(r);
+            Check(!File.Exists(PerfAnalyzer.HistoryFile) && PerfAnalyzer.ToHtml(r).Contains("Test prekinut"), "Stopped history");
+            var suite = new PerfSuite { Prof = PerfProfile.All[0] };
+            suite.Build();
+            foreach (var phase in suite.Phases.Where(p => new[] {"ram","gpu","cpu"}.Contains(p.Key))) { phase.Failed = true; phase.State = 3; }
+            PerfPage.RecordResults(suite);
+            Check(App.Results.Tests.Where(t => new[] {"ram","gpu","cpu"}.Contains(t.Key)).All(t => t.Status == TStatus.None), "Incomplete phases");
+            using (var gpu = typeof(GpuBench).Assembly.GetManifestResourceStream("gpu.html")) Check(gpu != null && gpu.Length > 10000, "GPU resource");
+            Check(GpuBench.ParseForm("a=%2B%26&b=1+2")["a"] == "+&", "GPU decoder");
+            var systemDisk = new DiskData { Model = "disk", Health = new DiskHealth { Source = "ATA", Verdict = Lvl.Warn } };
+            h.Disks.Add(systemDisk);
+            MainForm.AutoDiskResult(h);
+            Check(App.Results.Get("disk").Status == TStatus.None, "SMART warning is not a pass");
+            systemDisk.Health.Verdict = Lvl.Good;
+            MainForm.AutoDiskResult(h);
+            Check(App.Results.Get("disk").Status == TStatus.Pass, "SMART pass");
+            h.Disks.Add(new DiskData());
+            MainForm.AutoDiskResult(h);
+            Check(App.Results.Get("disk").Status == TStatus.None, "Missing second SMART");
+            systemDisk.Health.Verdict = Lvl.Bad;
+            MainForm.AutoDiskResult(h);
+            Check(App.Results.Get("disk").Status == TStatus.Fail, "SMART fail");
+            App.Results.Set("disk", TStatus.Fail, "Ručno");
+            systemDisk.Health.Verdict = Lvl.Good;
+            MainForm.AutoDiskResult(h);
+            Check(App.Results.Get("disk").Status == TStatus.Fail && !App.Results.Get("disk").Automatic, "Manual disk status preserved");
+            using var main = new MainForm();
+            var pages = Children(main).OfType<Page>().ToList();
+            Check(pages.Count == 9, "All pages constructed");
+            foreach (var page in pages) page.OnHwLoaded();
+            foreach (var def in TestResults.Defs.Where(x => x.Interactive))
+            {
+                using var f = TestsPage.CreateForm(def.Key);
+                Check(f != null, "Form " + def.Key);
+            }
+            var tools = pages.OfType<ToolsPage>().Single();
+            tools.Filter("ctt"); tools.Filter("massgrave"); tools.Filter("");
+            Check(Children(tools).OfType<UiButton>().Count(x => x.Text.Contains("WinUtil") || x.Text.Contains("Massgrave")) == 2, "Both tools");
+            foreach (Page p in new Page[] { new OverviewPage(), new ToolsPage(), new ReportPage() })
+            {
+                using (p)
+                {
+                    p.Size = new Size(Theme.S(780), Theme.S(595));
+                    p.CreateControl();
+                    p.OnHwLoaded();
+                    if (p is ToolsPage filter)
+                    {
+                        filter.Filter("ctt");
+                        Check(Children(filter).OfType<Card>().Count(c => c.Visible) == 1 &&
+                            Children(filter).OfType<UiButton>().Any(c => c.Visible && c.Text.Contains("WinUtil")) &&
+                            !Children(filter).OfType<UiButton>().Any(c => c.Visible && c.Text.Contains("Massgrave")), "Filter matches only CTT");
+                        filter.Filter("");
+                        Check(Children(filter).OfType<Card>().All(c => c.Visible), "Filter reset");
+                    }
+                    using var bitmap = new Bitmap(p.Width,p.Height);
+                    p.DrawToBitmap(bitmap,p.ClientRectangle);
+                    bitmap.Save(Path.Combine(root,p.GetType().Name + ".png"));
+                }
+            }
+            Console.WriteLine("Total " + count);
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+}

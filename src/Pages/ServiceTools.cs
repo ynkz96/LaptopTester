@@ -77,7 +77,7 @@ static class ServiceTools
     static string Slmgr => App.Sys32("slmgr.vbs");
     const string CV = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
-    public static bool NeedAdmin(string title)
+    static bool NeedAdmin(string title)
     {
         if (App.IsAdmin) return true;
         if (MessageBox.Show(App.Main, "Ova operacija zahtijeva administratorska prava.\n\nPokrenuti program ponovo kao administrator?", title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
@@ -145,7 +145,7 @@ static class ServiceTools
                    "(instalacija sama prepozna ključ iz BIOS-a), ili unijeti kupljeni ključ za instaliranu ediciju.\n\nIpak pokušati?";
             if (!Confirm(msg, T, true)) return;
         }
-        else if (!Confirm($"Ključ iz BIOS-a: {key}\nEdicija: Windows {EditionName(oemEd.Length > 0 ? oemEd : cur)}\n\nInstalirati ovaj ključ i aktivirati Windows (potreban internet)?", T)) return;
+        else if (!Confirm($"Ključ iz BIOS-a: {App.Redact(key)}\nEdicija: Windows {EditionName(oemEd.Length > 0 ? oemEd : cur)}\n\nInstalirati ovaj ključ i aktivirati Windows (potreban internet)?", T)) return;
         if (!NeedAdmin(T)) return;
         RunSlmgr(T, key);
     }
@@ -166,17 +166,17 @@ static class ServiceTools
     {
         string s = Slmgr;
         CommandRunnerForm.Run(title, "cmd.exe",
-            $"/c echo Instaliram ključ... & cscript //nologo \"{s}\" /ipk {key} && echo. && echo Aktiviram (internet)... && cscript //nologo \"{s}\" /ato & echo. & cscript //nologo \"{s}\" /xpr");
+            $"/d /c echo Instaliram ključ... & cscript //nologo \"{s}\" /ipk {key} && echo. && echo Aktiviram (internet)... && cscript //nologo \"{s}\" /ato & echo. & cscript //nologo \"{s}\" /xpr");
         App.Main?.Toast("Nakon aktivacije pritisnite F5 da se ponovo iščita status.");
     }
 
-    public static void LicenseStatus() => CommandRunnerForm.Run("Status licence", "cmd.exe", $"/c cscript //nologo \"{Slmgr}\" /dlv & cscript //nologo \"{Slmgr}\" /xpr");
+    public static void LicenseStatus() => CommandRunnerForm.Run("Status licence", "cmd.exe", $"/d /c cscript //nologo \"{Slmgr}\" /dlv & cscript //nologo \"{Slmgr}\" /xpr");
 
     public static void CopyOemKey()
     {
         string k = OemKey();
         if (k.Length == 0) { MessageBox.Show(App.Main, "U BIOS-u nema OEM ključa.", "OEM ključ"); return; }
-        App.Copy(k); App.Main?.Toast("OEM ključ kopiran: " + k);
+        App.Copy(k); App.Main?.Toast("OEM ključ kopiran: " + App.Redact(k));
     }
 
     // ================================================================ INSTALIRANI PROGRAMI
@@ -400,7 +400,7 @@ static class ServiceTools
     };
 
     static string Ps(string script) =>
-        "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        "-NoProfile -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
     public static void RemoveBloat()
     {
@@ -480,7 +480,7 @@ static class ServiceTools
         const string T = "Sinhronizacija sata";
         if (!NeedAdmin(T)) return;
         CommandRunnerForm.Run(T, "cmd.exe",
-            "/c sc config w32time start= demand >nul & net start w32time 2>nul & w32tm /config /manualpeerlist:\"time.windows.com,0x9 pool.ntp.org,0x9\" /syncfromflags:manual /update " +
+            "/d /c sc config w32time start= demand >nul & net start w32time 2>nul & w32tm /config /manualpeerlist:\"time.windows.com,0x9 pool.ntp.org,0x9\" /syncfromflags:manual /update " +
             "& w32tm /resync /force & echo. & echo Trenutno vrijeme: %date% %time%");
     }
 
@@ -495,7 +495,7 @@ static class ServiceTools
         const string T = "Reset mreže";
         if (!Confirm("Resetovati mrežne postavke (Winsock, TCP/IP, DNS keš)?\n\nKoristi se kad internet ne radi iako je WiFi povezan. Nakon toga treba restart.", T)) return;
         if (!NeedAdmin(T)) return;
-        CommandRunnerForm.Run(T, "cmd.exe", "/c netsh winsock reset & netsh int ip reset & ipconfig /flushdns & echo. & echo Restartujte laptop da promjene stupe na snagu.");
+        CommandRunnerForm.Run(T, "cmd.exe", "/d /c netsh winsock reset & netsh int ip reset & ipconfig /flushdns & echo. & echo Restartujte laptop da promjene stupe na snagu.");
     }
 
     public static void EnergyReport()

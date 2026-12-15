@@ -76,14 +76,19 @@ class BatteryTestForm : TestFormBase
         Ui.AddTop(Body, Ui.Gap(10));
         _startOnline = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online;
         _t.Tick += (s, e) => Poll();
-        _t.Start();
-        Poll();
-        FormClosed += (s, e) => _t.Stop();
+        Shown += (s, e) => { Poll(); _t.Start(); };
+        Disposed += (s, e) => _t.Dispose();
     }
 
     void Poll()
     {
         var ps = SystemInformation.PowerStatus;
+        if (ps.PowerLineStatus == PowerLineStatus.Unknown)
+        {
+            _ac.Text = "Stanje napajanja nije dostupno";
+            _ac.ForeColor = Theme.Muted;
+            return;
+        }
         bool on = ps.PowerLineStatus == PowerLineStatus.Online;
         bool charging = (ps.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0;
         _ac.Text = on ? (charging ? "Punjač priključen – puni se" : "Punjač priključen") : "Rad na bateriji (punjač isključen)";

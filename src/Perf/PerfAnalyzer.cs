@@ -16,6 +16,7 @@ static class PerfAnalyzer
         var L = r.Findings;
         L.Clear();
         void Add(FSev s, string area, string title, string what = "", string fix = "") => L.Add(new Finding(s, area, title, what, fix));
+        if (r.Stopped) Add(FSev.Warn, ASys, "Test je prekinut", "Rezultati su djelimični.");
         string cpuL = r.CpuName.ToLowerInvariant();
         bool turboCpu = System.Text.RegularExpressions.Regex.IsMatch(cpuL, @"\b(i5|i7|i9|core\(?tm\)? ultra|ultra \d|ryzen)\b|i[3579]-\d{4,5}[a-z]*") && !cpuL.Contains("celeron") && !cpuL.Contains("pentium");
 
@@ -163,7 +164,7 @@ static class PerfAnalyzer
                 Add(FSev.Bad, ARam, $"RAM memorija je NEISPRAVNA – {r.RamErrors:N0} grešaka",
                     "Memorija vraća drugačije podatke od upisanih. To izaziva plave ekrane, rušenje programa i oštećene fajlove. Prva greška: " + r.RamFirstErr,
                     r.RamModules >= 2 ? "Testirajte module jedan po jedan (izvadite jedan, ponovite test) da nađete neispravan; zamijenite ga. Očistite kontakte gumicom." : "Zamijenite RAM modul. Ako je memorija zalemljena na matičnu – servis matične ploče.");
-            else if (r.RamTestedBytes > 0)
+            else if (r.RamTestedBytes > 0 && r.RamPassesDone > 0)
                 Add(FSev.Ok, ARam, $"RAM bez grešaka ({Ui.FmtBytes(r.RamTestedBytes)} × {r.RamPassesDone} prolaza)",
                     "Provjeren je najveći dio slobodne memorije različitim uzorcima – sve se vratilo tačno.",
                     "Napomena: dio memorije koji koristi Windows nije mogao biti testiran; za 100 % provjeru koristite Windows test memorije (restart).");
@@ -251,7 +252,7 @@ static class PerfAnalyzer
         }
         else if (r.MultiScore > 0)
             Add(FSev.Info, ACmp, "Poređenje s istim modelom: još nema dovoljno podataka",
-                "Rezultat je sačuvan. Kada testirate još 2+ komada istog modela, program će automatski reći da li je neki komad slabiji od ostalih (npr. zbog hlađenja).");
+                "Kada testirate još 2+ komada istog modela, program će automatski reći da li je neki komad slabiji od ostalih (npr. zbog hlađenja).");
     }
 
     static bool RendererMatches(string renderer, string gpuName)
@@ -346,12 +347,12 @@ static class PerfAnalyzer
 
     public static void SaveHistory(PerfResult r)
     {
-        if (r.Stopped || App.Hw == null) return;
+        if (r.Stopped || r.Incomplete || App.Hw == null) return;
         try
         {
             bool exists = File.Exists(HistoryFile);
             var gpu = r.Gpu.LastOrDefault(g => g.Ran && g.Score > 0);
-            string Clean(string s) => (s ?? "").Replace(";", ",").Replace("\r", " ").Replace("\n", " ").Trim();
+            string Clean(string s) => ReportBuilder.ExcelCell(s).Replace(";", ",");
             var line = string.Join(";", new[]
             {
                 r.Start.ToString("yyyy-MM-dd HH:mm"), Clean(HwInfo.ShortMfg(App.Hw.Get("Manufacturer"))), Clean(App.Hw.DisplayName), Clean(App.Hw.Get("ProductCode")), Clean(App.Hw.Get("Serial")),
@@ -500,7 +501,7 @@ static class PerfAnalyzer
         {
             if (a.Count < 2) return "";
             int w = 760, h = 150; float maxA = Math.Max(110, a.Max() * 1.1f), maxB = b.Count > 0 ? Math.Max(100, b.Max() * 1.1f) : 1;
-            string Path(List<float> v, float max) => string.Join(" ", v.Select((x, i) => $"{(i * (w - 20.0) / Math.Max(1, v.Count - 1) + 10):0.#},{(h - 15 - x / max * (h - 30)):0.#}"));
+            string Path(List<float> v, float max) => string.Join(" ", v.Select((x, i) => FormattableString.Invariant($"{(i * (w - 20.0) / Math.Max(1, v.Count - 1) + 10):0.#},{(h - 15 - x / max * (h - 30)):0.#}")));
             return $"<svg width='{w}' height='{h}' style='background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0'><polyline fill='none' stroke='{ca}' stroke-width='2' points='{Path(a, maxA)}'/>" +
                    (b.Count > 1 ? $"<polyline fill='none' stroke='{cb}' stroke-width='2' points='{Path(b, maxB)}'/>" : "") +
                    $"<text x='12' y='14' font-size='11' fill='{ca}'>{E(la)}</text>" + (b.Count > 1 ? $"<text x='200' y='14' font-size='11' fill='{cb}'>{E(lb)}</text>" : "") + "</svg>";
@@ -512,7 +513,7 @@ static class PerfAnalyzer
           .Append(".v{padding:16px 20px;border-radius:12px;color:#fff;margin:14px 0}.f{border-left:4px solid;border-radius:8px;padding:10px 14px;margin:8px 0}.f b{display:block}.f .w{color:#334155;margin-top:3px}.f .x{color:#0f172a;margin-top:4px}")
           .Append("table{border-collapse:collapse;width:100%}td{padding:4px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top}td:first-child{color:#64748b;width:34%}.m{color:#64748b;font-size:12px}</style></head><body>");
         sb.Append($"<h1>Analiza performansi</h1><div class='m'>{E(App.Hw?.DisplayName)} · S/N {E(App.Hw?.Get("Serial"))} · {r.Start:dd.MM.yyyy HH:mm} · profil {E(r.Profile)} · LaptopTester {Program.Version}</div>");
-        sb.Append($"<div class='v' style='background:{col(v)}'><div style='font-size:20px;font-weight:600'>{(v == FSev.Bad ? "✖ Pronađeni su problemi" : v == FSev.Warn ? "⚠ Ispravno, uz napomene" : "✔ Sve ispravno")}</div><div>{E(Summary(r))}</div></div>");
+        sb.Append($"<div class='v' style='background:{col(v)}'><div style='font-size:20px;font-weight:600'>{(r.Stopped ? "Test prekinut" : r.Incomplete ? "Analiza nije potpuna" : v == FSev.Bad ? "✖ Pronađeni su problemi" : v == FSev.Warn ? "⚠ Ispravno, uz napomene" : "✔ Sve ispravno")}</div><div>{E(Summary(r))}</div></div>");
         sb.Append("<h2>Nalazi</h2>");
         foreach (var f in r.Findings.OrderBy(f => Finding.Order(f.Sev)))
         {

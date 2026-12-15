@@ -97,7 +97,10 @@ class MainForm : Form
         LayoutNav();
         Navigate(Overview);
 
-        _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); if (!_collecting) _status.Text = "Spremno"; };
+        string storage = (AppPaths.PortableWritable ? "Izvještaji • " : "USB nije dostupan za upis • ") + AppPaths.ReportsDir;
+        _status.Text = storage;
+        _status.AutoEllipsis = true;
+        _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); if (!_collecting) _status.Text = storage; };
         App.Results.Changed += UpdateBadges;
     }
 
@@ -241,29 +244,36 @@ class MainForm : Form
         }
         catch (Exception ex) { Log.Write("Collect: " + ex); }
         _collecting = false;
+        if (IsDisposed || Disposing) return;
         _busy.Visible = false;
         if (hw == null) { _status.Text = "Greška pri iščitavanju (vidi Alati → Dnevnik)"; return; }
         bool first = App.Hw == null;
         App.Hw = hw;
+        if (first) { Settings.SelectModel(hw); Tests.ApplyProfile(); }
         foreach (var (_, page) in _pages) { try { page.OnHwLoaded(); } catch (Exception ex) { Log.Write(page.Title + ".OnHwLoaded: " + ex); } }
         App.RaiseHwLoaded();
+        if (first) OfferSessionRestore(hw);
         AutoDiskResult(hw);
+        Overview.UpdateTestsTile();
         UpdateBadges();
         Toast($"Konfiguracija iščitana ({hw.Collected:HH:mm:ss}). {(hw.Warnings.Count > 0 ? hw.Warnings.Count + " upozorenja." : "Bez upozorenja.")}");
-        if (first) OfferSessionRestore(hw);
     }
 
-    void AutoDiskResult(HwInfo hw)
+    internal static void AutoDiskResult(HwInfo hw)
     {
         // Ako disk još nije ocijenjen, postavi prijedlog na osnovu SMART-a
         var r = App.Results.Get("disk");
-        if (r.Status != TStatus.None) return;
-        var internals = hw.Disks.Where(d => !d.External && d.Health.HasData).ToList();
-        if (internals.Count == 0) return;
+        if (r.Status != TStatus.None && !r.Automatic) return;
+        var internals = hw.Disks.Where(d => !d.External).ToList();
         bool bad = internals.Any(d => d.Health.Verdict == Lvl.Bad);
+        if (!bad && (internals.Count == 0 || internals.Any(d => !d.Health.HasData || d.Health.Verdict != Lvl.Good)))
+        {
+            if (r.Automatic) App.Results.Set("disk", TStatus.None, "", "", false);
+            return;
+        }
         App.Results.Set("disk", bad ? TStatus.Fail : TStatus.Pass, bad ? "automatski (SMART)" : "automatski (SMART OK)",
             string.Join("; ", internals.Select(d => $"{d.Model}: {d.Health.VerdictText}" + (d.Health.LifeLeft != null ? $", vijek {d.Health.LifeLeft}%" : "") + (d.Health.PowerOnHours != null ? $", {d.Health.PowerOnHours} h" : ""))),
-            persist: false);
+            persist: false, automatic: true);
     }
 
     void OfferSessionRestore(HwInfo hw)
@@ -338,6 +348,11 @@ class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (e.CloseReason == CloseReason.UserClosing && _pages.Select(x => x.page).OfType<PerfPage>().Any(p => p.WaitForStop()))
+        {
+            e.Cancel = true;
+            return;
+        }
         Session.Save();
         Settings.Save();
         base.OnFormClosing(e);

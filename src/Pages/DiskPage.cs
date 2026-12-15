@@ -10,26 +10,30 @@ static class DiskBench
         var res = new DiskBenchResult { Drive = root, SizeMB = sizeMB };
         const int block = 4 * 1024 * 1024;
         long total = (long)sizeMB * 1024 * 1024;
-        string dir = root;
-        string path = Path.Combine(dir, "LaptopTester_brzina.tmp");
+        string name = "LaptopTester_" + Guid.NewGuid().ToString("N") + ".tmp";
+        string path = Path.Combine(root, name);
         IntPtr buf = IntPtr.Zero;
         try
         {
+            ct.ThrowIfCancellationRequested();
+            if (sizeMB <= 0 || total % block != 0) throw new ArgumentException("Neispravna veličina testa.");
             var di = new DriveInfo(root);
             if (di.AvailableFreeSpace < total + 512L * 1024 * 1024) { res.Error = "Nema dovoljno slobodnog prostora na " + root; return res; }
             buf = Native.VirtualAlloc(IntPtr.Zero, (UIntPtr)block, Native.MEM_COMMIT | Native.MEM_RESERVE, Native.PAGE_READWRITE);
+            if (buf == IntPtr.Zero) throw new OutOfMemoryException();
             var rnd = new byte[block];
             new Random().NextBytes(rnd);
             Marshal.Copy(rnd, 0, buf, block);
 
-            var h = Native.CreateFile(path, Native.GENERIC_READ | Native.GENERIC_WRITE, 0, IntPtr.Zero, Native.CREATE_ALWAYS,
+            var h = Native.CreateFile(path, Native.GENERIC_READ | Native.GENERIC_WRITE, 0, IntPtr.Zero, Native.CREATE_NEW,
                 Native.FILE_FLAG_NO_BUFFERING | Native.FILE_FLAG_DELETE_ON_CLOSE, IntPtr.Zero);
             if (h.IsInvalid && root.Length <= 3)
             {
                 // root sistemskog diska bez admin prava -> TEMP na istom disku
-                path = Path.Combine(Path.GetTempPath(), "LaptopTester_brzina.tmp");
+                h.Dispose();
+                path = Path.Combine(Path.GetTempPath(), name);
                 if (!Path.GetPathRoot(path).Equals(root, StringComparison.OrdinalIgnoreCase)) { res.Error = "Nije moguće pisati na " + root + " (potrebna admin prava)"; return res; }
-                h = Native.CreateFile(path, Native.GENERIC_READ | Native.GENERIC_WRITE, 0, IntPtr.Zero, Native.CREATE_ALWAYS,
+                h = Native.CreateFile(path, Native.GENERIC_READ | Native.GENERIC_WRITE, 0, IntPtr.Zero, Native.CREATE_NEW,
                     Native.FILE_FLAG_NO_BUFFERING | Native.FILE_FLAG_DELETE_ON_CLOSE, IntPtr.Zero);
             }
             if (h.IsInvalid) { res.Error = "Ne mogu kreirati test fajl (greška " + Marshal.GetLastWin32Error() + ")"; return res; }
@@ -44,16 +48,16 @@ static class DiskBench
                     if (!Native.WriteFile(h, buf, block, out int w, IntPtr.Zero) || w != block) { res.Error = "Greška pisanja " + Marshal.GetLastWin32Error(); return res; }
                     if (i % 8 == 0) progress("Pisanje", (double)i / blocks / 3);
                 }
-                Native.FlushFileBuffers(h);
+                if (!Native.FlushFileBuffers(h)) throw new System.ComponentModel.Win32Exception();
                 res.SeqWriteMBs = total / 1048576.0 / sw.Elapsed.TotalSeconds;
 
                 // Sekvencijalno čitanje
-                Native.SetFilePointerEx(h, 0, out _, 0);
+                if (!Native.SetFilePointerEx(h, 0, out _, 0)) throw new System.ComponentModel.Win32Exception();
                 sw.Restart();
                 for (long i = 0; i < blocks; i++)
                 {
                     if (ct.IsCancellationRequested) { res.Error = "Prekinuto"; return res; }
-                    if (!Native.ReadFile(h, buf, block, out int r, IntPtr.Zero) || r == 0) break;
+                    if (!Native.ReadFile(h, buf, block, out int r, IntPtr.Zero) || r != block) throw new IOException("Nepotpuno sekvencijalno čitanje.");
                     if (i % 8 == 0) progress("Čitanje", 1 / 3.0 + (double)i / blocks / 3);
                 }
                 res.SeqReadMBs = total / 1048576.0 / sw.Elapsed.TotalSeconds;
@@ -65,10 +69,10 @@ static class DiskBench
                 sw.Restart();
                 while (sw.Elapsed.TotalSeconds < 6)
                 {
-                    if (ct.IsCancellationRequested) break;
+                    ct.ThrowIfCancellationRequested();
                     long off = (long)(rng.NextDouble() * (pages - 1)) * 4096;
-                    Native.SetFilePointerEx(h, off, out _, 0);
-                    if (!Native.ReadFile(h, buf, 4096, out int r, IntPtr.Zero) || r != 4096) break;
+                    if (!Native.SetFilePointerEx(h, off, out _, 0)) throw new System.ComponentModel.Win32Exception();
+                    if (!Native.ReadFile(h, buf, 4096, out int r, IntPtr.Zero) || r != 4096) throw new IOException("Nepotpuno 4K čitanje.");
                     ops++;
                     if (ops % 256 == 0) progress("4K nasumično čitanje", 2 / 3.0 + sw.Elapsed.TotalSeconds / 18);
                 }
@@ -77,11 +81,11 @@ static class DiskBench
             }
             progress("Gotovo", 1);
         }
+        catch (OperationCanceledException) { res.Error = "Prekinuto"; }
         catch (Exception ex) { res.Error = ex.Message; }
         finally
         {
             if (buf != IntPtr.Zero) Native.VirtualFree(buf, UIntPtr.Zero, Native.MEM_RELEASE);
-            try { if (File.Exists(path)) File.Delete(path); } catch { }
         }
         return res;
     }
@@ -188,7 +192,9 @@ class DiskPage : Page
         tl.Controls.Add(new Label()); tl.Controls.Add(surf);
         for (int i = 0; i < 9; i++) tl.RowStyles.Add(new RowStyle(SizeType.Absolute, Theme.S(i == 2 ? 48 : i == 4 ? 52 : i == 8 ? 46 : 34)));
         _drive.SelectedIndexChanged += (s, e) => { if (((string)_drive.SelectedItem ?? "").Contains("[USB]")) _size.SelectedIndex = 0; };
-        Ui.AddFill(bench, tl);
+        var scroll = new Panel { AutoScroll = true };
+        Ui.AddTop(scroll, tl, Theme.S(362));
+        Ui.AddFill(bench, scroll);
 
         var strip = new ResultStrip("disk", "Disk:") { DetailsProvider = DiskDetails };
 
@@ -304,16 +310,19 @@ class DiskPage : Page
     {
         if (_drive.SelectedItem == null) return;
         string root = ((string)_drive.SelectedItem).Substring(0, 3);
+        bool usb = ((string)_drive.SelectedItem).Contains("[USB]");
         int mb = _size.SelectedIndex switch { 0 => 256, 2 => 4096, _ => 1024 };
-        _start.Enabled = false;
+        _lastBench = null;
+        _start.Enabled = _drive.Enabled = _size.Enabled = false;
         _rr.Text = _rw.Text = _r4.Text = "…";
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         var res = await Task.Run(() => DiskBench.Run(root, mb, (st, p) => BeginInvoke((Action)(() => { _stage.Text = st; _prog.Value = p; })), ct));
-        _start.Enabled = true;
+        _cts.Dispose(); _cts = null;
+        if (IsDisposed) return;
+        _start.Enabled = _drive.Enabled = _size.Enabled = true;
         if (res.Error != null) { _stage.Text = "Greška: " + res.Error; _stage.ForeColor = Theme.Fail; _rr.Text = _rw.Text = _r4.Text = "–"; return; }
         _stage.ForeColor = Theme.Muted;
-        bool usb = ((string)_drive.SelectedItem ?? "").Contains("[USB]");
         _stage.Text = $"{root} · {mb} MB – " + BenchVerdict(res, usb);
         _rr.Text = $"{res.SeqReadMBs:0} MB/s";
         _rw.Text = $"{res.SeqWriteMBs:0} MB/s";

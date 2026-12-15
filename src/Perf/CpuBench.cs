@@ -244,7 +244,8 @@ static class CpuBench
         ready.Wait();
         go.Set();
         foreach (var th in ths) th.Join();
-        double maxS = secs.DefaultIfEmpty(0).Max();
+        if (secs.Any(x => x <= 0)) return -1;
+        double maxS = secs.Max();
         return maxS > 0 ? amount.Sum() / maxS : -1;
     }
 
@@ -271,7 +272,7 @@ sealed class CpuLoad
         _n = Math.Max(1, threads);
         _cnt = new long[_n * 16];
         _ghz = new double[_n * 8];
-        CpuBench.InitVerify();
+        if (!CpuBench.InitVerify()) throw new InvalidOperationException("Rezultati kontrolnog proračuna se razlikuju.");
     }
 
     public void Start(ThreadPriority pr = ThreadPriority.BelowNormal)

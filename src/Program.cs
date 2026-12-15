@@ -2,7 +2,7 @@ namespace LaptopTester;
 
 static class Program
 {
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 
     [STAThread]
     static void Main()
@@ -67,8 +67,9 @@ static class AppPaths
         try
         {
             string f = Path.Combine(dir, ".lt_write_test_" + Guid.NewGuid().ToString("N").Substring(0, 6));
-            File.WriteAllText(f, "x");
-            File.Delete(f);
+            using var test = new FileStream(f, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            test.WriteByte(1);
+            test.Flush();
             return true;
         }
         catch { return false; }
@@ -112,6 +113,56 @@ static class Settings
         "LAN (RJ45):LAN", "SD čitač kartica:SD", "Audio 3.5 mm:AUDIO", "Punjač / DC ulaz:PWR"
     };
 
+    static string _profilePath, _defaults;
+    public static string ProfileName { get; private set; } = "Opće postavke";
+    static string Layout() => string.Join(Environment.NewLine, new[]
+    {
+        "TastaturaISO=" + (KeyboardIso ? 1 : 0), "TastaturaNumpad=" + (KeyboardNumpad ? 1 : 0),
+        "RucneProvjere=" + string.Join("|", ManualChecks), "Portovi=" + string.Join("|", Ports)
+    });
+
+    static void ApplyLayout(string k, string v)
+    {
+        switch (k)
+        {
+            case "TastaturaISO": KeyboardIso = v == "1"; break;
+            case "TastaturaNumpad": KeyboardNumpad = v == "1"; break;
+            case "RucneProvjere": ManualChecks = Split(v); break;
+            case "Portovi": Ports = Split(v); break;
+        }
+    }
+
+    public static void SelectModel(HwInfo hw)
+    {
+        _defaults ??= Layout();
+        _profilePath = null;
+        ProfileName = "Opće postavke";
+        void Apply(IEnumerable<string> lines)
+        {
+            foreach (var raw in lines)
+            {
+                int i = raw.IndexOf('=');
+                if (i > 0) ApplyLayout(raw.Substring(0, i).Trim(), raw.Substring(i + 1).Trim());
+            }
+        }
+        Apply(_defaults.Split('\n'));
+        if (hw.Get("ModelName").Length == 0) return;
+        try
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            string id = hw.Get("Manufacturer") + "\n" + hw.Get("ModelName");
+            string hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(id)), 0, 6).Replace("-", "");
+            string name = AppPaths.Safe(hw.DisplayName, 44) + "_" + hash + ".ini";
+            string file = Path.Combine(Path.GetDirectoryName(AppPaths.SettingsFile), "Profili", name);
+            string usb = Path.Combine(AppPaths.ExeDir, "Profili", name);
+            if (File.Exists(file)) Apply(File.ReadAllLines(file));
+            else if (File.Exists(usb)) Apply(File.ReadAllLines(usb));
+            _profilePath = file;
+            ProfileName = hw.DisplayName;
+        }
+        catch (Exception ex) { Log.Write("Profil modela: " + ex.Message); }
+    }
+
     public static void Load()
     {
         try
@@ -125,17 +176,14 @@ static class Settings
                 switch (k)
                 {
                     case "Tehnicar": Technician = v; break;
-                    case "CsvSeparator": CsvSeparator = v.Length > 0 ? v.Substring(0, 1) : ";"; break;
+                    case "CsvSeparator": CsvSeparator = v == "TAB" || raw.EndsWith("\t") ? "\t" : v == "," ? "," : ";"; break;
                     case "FormatTxt": FmtTxt = v == "1"; break;
                     case "FormatHtml": FmtHtml = v == "1"; break;
                     case "FormatJson": FmtJson = v == "1"; break;
                     case "FormatCsv": FmtCsv = v == "1"; break;
                     case "SprijeciSpavanje": KeepAwake = v == "1"; break;
-                    case "TastaturaISO": KeyboardIso = v == "1"; break;
-                    case "TastaturaNumpad": KeyboardNumpad = v == "1"; break;
                     case "OtvoriNakonSpremanja": OpenAfterSave = v == "1"; break;
-                    case "RucneProvjere": ManualChecks = Split(v); break;
-                    case "Portovi": Ports = Split(v); break;
+                    default: ApplyLayout(k, v); break;
                 }
             }
         }
@@ -151,17 +199,19 @@ static class Settings
             var sb = new StringBuilder();
             sb.AppendLine("# LaptopTester postavke");
             sb.AppendLine("Tehnicar=" + Technician);
-            sb.AppendLine("CsvSeparator=" + CsvSeparator);
+            sb.AppendLine("CsvSeparator=" + (CsvSeparator == "\t" ? "TAB" : CsvSeparator));
             sb.AppendLine("FormatTxt=" + (FmtTxt ? 1 : 0));
             sb.AppendLine("FormatHtml=" + (FmtHtml ? 1 : 0));
             sb.AppendLine("FormatJson=" + (FmtJson ? 1 : 0));
             sb.AppendLine("FormatCsv=" + (FmtCsv ? 1 : 0));
             sb.AppendLine("SprijeciSpavanje=" + (KeepAwake ? 1 : 0));
-            sb.AppendLine("TastaturaISO=" + (KeyboardIso ? 1 : 0));
-            sb.AppendLine("TastaturaNumpad=" + (KeyboardNumpad ? 1 : 0));
             sb.AppendLine("OtvoriNakonSpremanja=" + (OpenAfterSave ? 1 : 0));
-            sb.AppendLine("RucneProvjere=" + string.Join("|", ManualChecks));
-            sb.AppendLine("Portovi=" + string.Join("|", Ports));
+            sb.AppendLine(_profilePath == null ? Layout() : _defaults);
+            if (_profilePath != null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_profilePath));
+                File.WriteAllText(_profilePath, Layout(), new UTF8Encoding(false));
+            }
             File.WriteAllText(AppPaths.SettingsFile, sb.ToString(), new UTF8Encoding(false));
         }
         catch (Exception ex) { Log.Write("Spremanje postavki: " + ex.Message); }
@@ -175,7 +225,7 @@ static class Log
     {
         lock (Lines)
         {
-            Lines.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + s);
+            Lines.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + App.Redact(s));
             if (Lines.Count > 2000) Lines.RemoveAt(0);
         }
     }
@@ -227,12 +277,27 @@ static class App
         catch (Exception ex) { Log.Write("runas: " + ex.Message); }
     }
 
+    public static string Redact(string text) => System.Text.RegularExpressions.Regex.Replace(text ?? "",
+        @"(?i)\b(?:[A-Z0-9]{5}-){4}([A-Z0-9]{5})\b", "*****-*****-*****-*****-$1");
+
+    public static string PowerShell => Sys32(@"WindowsPowerShell\v1.0\powershell.exe");
+
+    // Sistemske alate nikad ne traži u radnom folderu na USB-u.
+    public static string SystemTool(string file)
+    {
+        if (file.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)) return PowerShell;
+        if (file.IndexOfAny(new[] { '/', '\\', ':' }) >= 0) return file;
+        if (file.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), file);
+        return Sys32(file);
+    }
+
     /// <summary>Pokretanje programa/URI-ja (ms-settings:, .msc, .cpl...).</summary>
     public static bool Launch(string file, string args = "", bool admin = false)
     {
         try
         {
-            var psi = new ProcessStartInfo(file, args) { UseShellExecute = true };
+            var psi = new ProcessStartInfo(SystemTool(file), args) { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory };
             if (admin) psi.Verb = "runas";
             Process.Start(psi);
             return true;
@@ -240,7 +305,7 @@ static class App
         catch (Exception ex)
         {
             Log.Write($"Pokretanje '{file} {args}': {ex.Message}");
-            MessageBox.Show("Nije moguće pokrenuti:\n" + file + " " + args + "\n\n" + ex.Message, "LaptopTester",
+            MessageBox.Show("Nije moguće pokrenuti:\n" + file + " " + Redact(args) + "\n\n" + ex.Message, "LaptopTester",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
@@ -248,7 +313,7 @@ static class App
 
     public static void OpenFolder(string dir)
     {
-        try { Directory.CreateDirectory(dir); Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true }); }
+        try { Directory.CreateDirectory(dir); Process.Start(new ProcessStartInfo(SystemTool("explorer.exe"), "\"" + dir + "\"") { UseShellExecute = true }); }
         catch (Exception ex) { Log.Write("Folder: " + ex.Message); }
     }
 

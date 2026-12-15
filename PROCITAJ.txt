@@ -1,5 +1,5 @@
 ﻿==========================================================================
- LaptopTester 1.1.0 — servis, testiranje i inventar laptopa
+ LaptopTester 1.2.0 — servis, testiranje i inventar laptopa
 ==========================================================================
 
 Prenosivi program (jedan .exe) za iščitavanje kompletne konfiguracije
@@ -10,6 +10,44 @@ direktno s USB-a.
 Zahtjevi: Windows 10 (1803+) ili Windows 11. .NET Framework 4.7.2+ je
 već ugrađen u Windows, ništa se ne treba dodatno instalirati.
 
+
+--------------------------------------------------------------------------
+ NOVO U 1.2.0
+--------------------------------------------------------------------------
+ - Pregled → Brzi prijem. Na jednom mjestu su baterija, diskovi, drajveri,
+   lokalni tragovi upravljanja, upozorenja i preostale provjere.
+ - Model se odabire automatski nakon iščitavanja. Raspored tastature,
+   portovi i ručne provjere se pamte u Profili\ po proizvođaču i modelu.
+   Mijenjaju se kroz odgovarajuće testove i Postavke. Za nepoznati model
+   vrijede opće postavke.
+ - Performanse i stres → Nalazi. Pokrenite test prije servisa pa ponovite
+   na istom uređaju uz isti profil, faze, trajanje stresa i napajanje.
+   Nakon prvog potpunog mjerenja u ovoj verziji prikazuju se prethodne
+   i nove vrijednosti za isti S/N, model i CPU. Zavisno od očitanja,
+   porede se bodovi, temperatura, pad takta, brzina i greške.
+   Nepotpuna mjerenja ne zamjenjuju osnovu za poređenje u .sesije\.
+ - Izvještaj → Za kupca • HTML. Sažetak za A4 otvara se u pregledniku.
+   Ctrl+P za štampu ili PDF. Prikazuje model, S/N, specifikacije i
+   statuse 13 testova. Izostavljeni su interni podaci i napomene,
+   korisnički nalozi, licence i detalji mreže.
+ - Servisni alati imaju pretragu po nazivu i grupi. Esc briše filter.
+   Strelica ↗ označava korištenje interneta. Putanja za izvještaje
+   vidi se u statusnoj traci i u Postavkama.
+ - Servisni alati → Vanjski alati. MAS za Windows i Office ili Chris
+   Titus Tech WinUtil otvaraju se u posebnom prozoru. Nakon potvrde
+   PowerShell preko interneta preuzima trenutnu skriptu i izvršava je
+   kao administrator. Provjerite izvor prije potvrde. Sadržaj se može
+   mijenjati i LaptopTester ne provjerava digitalni potpis skripti.
+   Sami birate opcije u alatu. Potrebni su dozvola vlasnika i odgovarajuće
+   licence. Aktivacija sama po sebi ne daje licencu. F5 osvježava
+   status Windowsa.
+   MAS      https://github.com/massgravel/Microsoft-Activation-Scripts
+   WinUtil  https://github.com/ChrisTitusTech/winutil
+ - Novi izvještaji prikazuju samo zadnjih pet znakova OEM ključa.
+   Cijeli ključ je dostupan preko Kopiraj OEM ključ. Stari izvještaji
+   mogu sadržavati cijele ključeve. Test diska koristi vlastiti fajl.
+   Čišćenje TEMP-a traži potvrdu, preskače linkove i čuva fajlove
+   mijenjane u zadnja 24 sata. Pražnjenje koša traži zasebnu potvrdu.
 
 --------------------------------------------------------------------------
  NOVO U 1.1.0
@@ -44,23 +82,19 @@ već ugrađen u Windows, ništa se ne treba dodatno instalirati.
     Bez admin prava program radi, ali NEĆE moći pročitati SMART diska,
     TPM, BitLocker, skenirati površinu diska i sl.
 
- Prvo pokretanje na novom računaru:
-  - Ako se pojavi plavi prozor "Windows je zaštitio vaš računar"
-    (SmartScreen): kliknite "Više informacija" -> "Ipak pokreni".
-    To je zato što program nije digitalno potpisan.
-  - Ako ste .exe preuzeli s interneta/maila: desni klik -> Svojstva ->
-    označite "Deblokiraj" (Unblock) -> U redu.
-  - Antivirus ponekad sumnjiči nepotpisane programe koji "hvataju"
-    tipkovnicu (test tastature to mora raditi). Dodajte izuzetak za
-    USB folder ako zatreba.
+ Ova verzija nema digitalni potpis. Ako zaštita prijavi problem,
+ provjerite porijeklo izvršnog fajla i SHA-256 prije nastavka.
+ Nemojte isključivati zaštitu za cijeli USB.
 
  Program sve sprema NA USB, pored .exe fajla:
    LaptopTester.exe
    LaptopTester.ini          <- postavke (tehničar, formati, portovi...)
    programi.ini              <- katalog programa (možete ga uređivati)
+   Profili\                  <- postavke za svaki model laptopa
    Programi\                 <- instalacije bez interneta (.msi/.exe/.msix)
    Izvjestaji\               <- svi izvještaji
-     inventar.csv            <- JEDAN red po laptopu (za Excel/interni sistem)
+     Za kupca\               <- sažeci za kupce
+     inventar.csv            <- jedan red po spremanju (za Excel/interni sistem)
      performanse.csv         <- rezultati analize performansi (poređenje modela)
      Performanse_<model>_<S/N>_<datum>.html
      Naljepnica_<model>_<S/N>.html
@@ -108,7 +142,7 @@ već ugrađen u Windows, ništa se ne treba dodatno instalirati.
      u pozadini troše procesor.
   3. Procesor – benchmark — 5 stvarnih zadataka (cijeli brojevi,
      decimalni/SIMD, kompresija, AES šifriranje, sortiranje) na 1 i
-     svim jezgrama + stvarni takt u GHz (radi li Turbo Boost).
+     svim jezgrama + procjena takta u GHz (radi li Turbo Boost).
   4. Procesor – dugotrajno opterećenje — sve jezgre pod punim
      opterećenjem; svaki proračun se PROVJERAVA (kao Prime95). Prati se
      koliko brzina pada s vremenom (pregrijavanje / slabo napajanje).
@@ -270,7 +304,8 @@ već ugrađen u Windows, ništa se ne treba dodatno instalirati.
  - Fn tipka se ne može detektovati (radi u hardveru) — ručna provjera.
  - Windows 11 24H2+: lista WiFi mreža traži uključenu "Lokaciju".
  - SMART, TPM, BitLocker, skeniranje površine traže admin prava.
- - Temperatura CPU-a: neki laptopi je ne prijavljuju Windowsu ("n/d").
+ - Temperatura je očitanje termalne zone koju prijavljuje Windows.
+   Može se razlikovati od temperature jezgri CPU-a ili biti nedostupna.
    Ocjena hlađenja se tada zasniva na padu brzine pod opterećenjem.
  - BIOS lozinka: podržani Lenovo, Dell i HP; za ostale "Nepoznato".
  - Autopilot se pouzdano vidi tek kad se laptop spoji na internet

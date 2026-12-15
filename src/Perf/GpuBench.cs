@@ -12,7 +12,7 @@ sealed class GpuBench : IDisposable
 {
     TcpListener _l;
     volatile bool _running;
-    readonly string _token = Guid.NewGuid().ToString("N");
+    volatile string _token = Guid.NewGuid().ToString("N");
     readonly ManualResetEventSlim _done = new(false);
     Dictionary<string, string> _final;
     Action<double, string> _progress;
@@ -115,7 +115,7 @@ sealed class GpuBench : IDisposable
                 if (q >= 0) { path = target.Substring(0, q); query = target.Substring(q + 1); }
                 var qs = ParseForm(query);
 
-                if (method == "GET" && (path == "/" || path == "/gpu"))
+                if (method == "GET" && path == "/gpu" && qs.TryGetValue("t", out var key) && key == _token)
                 {
                     Respond(s, "200 OK", "text/html; charset=utf-8", Html());
                     return;
@@ -200,17 +200,20 @@ sealed class GpuBench : IDisposable
     {
         var r = new GpuResult { Mode = mode };
         _progress = progress;
+        _token = Guid.NewGuid().ToString("N");
+        _renderer = "";
         _done.Reset(); _final = null;
         string exe = FindBrowser(out string bname);
         r.Browser = bname;
         object oldPref = null;
         Process p = null;
-        string profile = Path.Combine(Path.GetTempPath(), "LaptopTester_gpu_" + mode.Replace(" ", ""));
+        string profile = Path.Combine(Path.GetTempPath(), "LaptopTester_gpu_" + Guid.NewGuid().ToString("N"));
         try
         {
             string url = Url(durSec, vramMB, title);
             if (exe != null)
             {
+                Directory.CreateDirectory(profile);
                 if (gpuPref > 0) oldPref = SetGpuPref(exe, gpuPref == 2);
                 string args = $"--user-data-dir=\"{profile}\" --no-first-run --no-default-browser-check --disable-sync --disable-extensions " +
                               "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows " +
@@ -271,7 +274,8 @@ sealed class GpuBench : IDisposable
             catch { }
             if (exe != null) RestoreGpuPref(exe, oldPref);
             Thread.Sleep(600);
-            try { Directory.Delete(profile, true); } catch { }
+            p?.Dispose();
+            if (exe != null) try { Directory.Delete(profile, true); } catch { }
         }
         return r;
     }

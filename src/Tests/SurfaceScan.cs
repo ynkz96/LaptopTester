@@ -44,7 +44,7 @@ class SurfaceScanForm : Form
     const int Block = 1 << 20, CellCount = 2400;
 
     /// <summary>Za testiranje bez stvarnog diska: (offset, dužina) → ms ili -1 za grešku.</summary>
-    public static Func<long, int, double> ReaderOverride;
+    internal static Func<long, int, double> ReaderOverride { get; set; }
 
     readonly ComboBox _disk = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(380) };
     readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(300) };
@@ -136,6 +136,7 @@ class SurfaceScanForm : Form
         }
         var d = _disks[_disk.SelectedIndex];
         bool full = _mode.SelectedIndex == 1;
+        LastSummary = "";
         _cancel = false; _running = true;
         _start.Enabled = false; _stop.Enabled = true; _disk.Enabled = _mode.Enabled = false;
         Array.Clear(_cnt, 0, _cnt.Length);
@@ -164,6 +165,7 @@ class SurfaceScanForm : Form
                 var outb = new byte[8];
                 if (Native.DeviceIoControl(h, 0x0007405C, null, 0, outb, 8, out int got, IntPtr.Zero) && got == 8) size = BitConverter.ToInt64(outb, 0);
                 buf = Native.VirtualAlloc(IntPtr.Zero, (UIntPtr)Block, Native.MEM_COMMIT | Native.MEM_RESERVE, Native.PAGE_READWRITE);
+                if (buf == IntPtr.Zero) throw new OutOfMemoryException();
                 var hh = h; var bb = buf; var tm = new Stopwatch();
                 read = (off, len) =>
                 {
@@ -172,6 +174,7 @@ class SurfaceScanForm : Form
                     return ok ? tm.Elapsed.TotalMilliseconds : -1;
                 };
             }
+            if (size < 4096) throw new IOException("Nije utvrđena veličina diska.");
             size -= size % 4096;
             long blocks = (size + Block - 1) / Block;
             int cells = (int)Math.Min(CellCount, blocks);
@@ -233,14 +236,15 @@ class SurfaceScanForm : Form
         _stage.Text = (_cancel ? "Prekinuto" : "Završeno") + $" · pročitano {Ui.FmtBytes(bytes)} za {Ui.FmtSpan(TimeSpan.FromSeconds(secs))}";
         long err = _cnt[5], slow = _cnt[4], mid = _cnt[3];
         Lvl lv; string txt;
-        if (err > 0) { lv = Lvl.Bad; txt = $"✖ {err:N0} nečitljivih blokova. Disk je oštećen – podaci na tim mjestima su izgubljeni. Zamijeniti disk."; }
+        if (err > 0) { lv = Lvl.Bad; txt = $"✖ {err:N0} nečitljivih blokova. Sačuvajte podatke i provjerite disk i vezu."; }
         else if (slow > 0) { lv = Lvl.Bad; txt = $"⚠ {slow:N0} vrlo sporih blokova (≥ 0,5 s). Disk se muči da pročita neka mjesta – kod HDD-a početak oštećenja površine, kod SSD-a istrošene ćelije. Za prodaju – zamijeniti."; }
         else if (blocks > 0 && mid > Math.Max(3, blocks / 200)) { lv = Lvl.Warn; txt = $"⚠ {mid:N0} sporijih blokova (150–500 ms). Nije kvar, ali disk nije u top stanju – provjeriti SMART."; }
-        else { lv = Lvl.Good; txt = "✔ Nema nečitljivih ni sporih blokova – površina diska je ispravna."; }
+        else { lv = Lvl.Good; txt = "✔ U očitanom dijelu nema nečitljivih ni vrlo sporih blokova."; }
         if (!full && lv == Lvl.Good) txt += "\n\nBrzi test provjerava uzorke po cijelom disku. Za potpunu sigurnost (reklamacija) pokrenite Kompletan.";
-        if (_cancel) txt = "Skeniranje prekinuto – rezultat važi samo za skenirani dio.\n\n" + txt;
+        if (_cancel && lv == Lvl.Good) { lv = Lvl.Warn; txt = "Prekinuto • skeniranje nije završeno."; }
+        else if (_cancel) txt = "Prekinuto • rezultat važi samo za skenirani dio.\n\n" + txt;
         _verdict.Text = txt; _verdict.ForeColor = Theme.Fore(lv);
-        LastSummary = $"površina ({(full ? "kompletno" : "uzorci")}{(_cancel ? ", prekinuto" : "")}): {_cnt[0] + _cnt[1] + _cnt[2]:N0} ok, {mid} sporijih, {slow} sporih, {err} nečitljivih";
+        LastSummary = $"Disk {d.Index} {d.Model} • površina ({(full ? "kompletno" : "uzorci")}{(_cancel ? ", prekinuto" : "")}): {_cnt[0] + _cnt[1] + _cnt[2]:N0} ok, {mid} sporijih, {slow} sporih, {err} nečitljivih";
         App.Main?.Toast("Skeniranje površine: " + (lv == Lvl.Good ? "ispravno" : lv == Lvl.Warn ? "napomena" : "PROBLEM"), lv);
     }
 }

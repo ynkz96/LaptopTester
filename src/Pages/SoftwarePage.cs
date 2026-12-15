@@ -16,8 +16,9 @@ class SwItem
 static class SwCatalog
 {
     static string BaseDir => Path.GetDirectoryName(AppPaths.SettingsFile) ?? AppPaths.ExeDir;
-    public static string FilePath => Path.Combine(BaseDir, "programi.ini");
-    public static string OfflineDir => Path.Combine(BaseDir, "Programi");
+    public static string FilePath => File.Exists(Path.Combine(AppPaths.ExeDir, "programi.ini"))
+        ? Path.Combine(AppPaths.ExeDir, "programi.ini") : Path.Combine(BaseDir, "programi.ini");
+    public static string OfflineDir => Path.Combine(Directory.Exists(Path.Combine(AppPaths.ExeDir, "Programi")) ? AppPaths.ExeDir : BaseDir, "Programi");
 
     const string DefaultText =
 @"# LaptopTester – katalog programa za instalaciju
@@ -100,6 +101,11 @@ Proizvođač|Intel Driver & Support Assistant|Intel.IntelDriverAndSupportAssista
             // Dell "Command | Update" – separator u nazivu: sve iza 5. kolone pripada detekciji
             if (p.Length > 6) it.Detect = string.Join("|", p.Skip(5));
             if (it.Id.EndsWith("@msstore", StringComparison.OrdinalIgnoreCase)) { it.Id = it.Id.Substring(0, it.Id.Length - 8); it.Source = "msstore"; }
+            if (!System.Text.RegularExpressions.Regex.IsMatch(it.Id, @"^[a-zA-Z0-9][a-zA-Z0-9._+-]*$"))
+            {
+                Log.Write("Preskočen neispravan ID u programi.ini: " + it.Id);
+                continue;
+            }
             if (p.Length > 4) foreach (var pr in p[4].Split(',')) if (pr.Trim().Length > 0) it.Presets.Add(pr.Trim());
             list.Add(it);
         }
@@ -229,9 +235,9 @@ class SoftwarePage : Page
         _install = new UiButton("Instaliraj odabrano", BtnKind.Success, StartInstall) { Glyph = G.Download, MinimumSize = new Size(Theme.S(190), Theme.S(38)) };
         _stop = new UiButton("Prekini", BtnKind.Danger, () => { _cancel = true; try { if (_proc != null && !_proc.HasExited) _proc.Kill(); } catch { } }) { Enabled = false, MinimumSize = new Size(0, Theme.S(38)) };
         btns.Controls.Add(_install); btns.Controls.Add(_stop);
-        btns.Controls.Add(new UiButton("Ažuriraj sve programe", BtnKind.Secondary, UpgradeAll) { Glyph = G.Update });
-        btns.Controls.Add(new UiButton("Windows Update", BtnKind.Ghost, () => App.Launch("ms-settings:windowsupdate")) { Glyph = G.Update });
-        btns.Controls.Add(new UiButton("Store ažuriranja", BtnKind.Ghost, () => App.Launch("ms-windows-store://downloadsandupdates")) { Glyph = G.Apps });
+        btns.Controls.Add(new UiButton("Ažuriraj sve programe ↗", BtnKind.Secondary, UpgradeAll) { Glyph = G.Update });
+        btns.Controls.Add(new UiButton("Windows Update ↗", BtnKind.Ghost, () => App.Launch("ms-settings:windowsupdate")) { Glyph = G.Update });
+        btns.Controls.Add(new UiButton("Store ažuriranja ↗", BtnKind.Ghost, () => App.Launch("ms-windows-store://downloadsandupdates")) { Glyph = G.Apps });
         _wingetInfo.Height = Theme.S(54);
         _status.Height = Theme.S(26);
         var logHost = new Panel { BackColor = _log.BackColor, Padding = new Padding(Theme.S(10), Theme.S(8), Theme.S(6), Theme.S(8)) };
@@ -355,6 +361,10 @@ class SoftwarePage : Page
             if (!WingetMissing(todo)) { todo = todo.Where(i => i.IsLocal).ToList(); if (todo.Count == 0) return; }
             else return;
         }
+        var local = todo.Where(i => i.IsLocal).Select(i => i.LocalFile).ToList();
+        if (local.Count > 0 && MessageBox.Show(this, "Pokrenuti instalacije s USB-a?\n\n" + string.Join("\n", local) +
+            "\n\nProvjerite porijeklo fajlova i njihove .args parametre.", "Instalacija s USB-a",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         _cancel = false;
         SetRunning(true);
         _prog.Value = 0;
@@ -376,7 +386,7 @@ class SoftwarePage : Page
         if (r == DialogResult.Yes)
         {
             new CommandRunnerForm("Aktivacija winget-a", "powershell.exe",
-                "-NoProfile -ExecutionPolicy Bypass -Command \"Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe; Start-Sleep 3; if (Get-Command winget -ErrorAction SilentlyContinue) { 'winget je aktiviran - zatvorite ovaj prozor i kliknite Instaliraj ponovo.' } else { 'Nije uspjelo. Otvorite Microsoft Store -> App Installer -> Ažuriraj.' }\"").ShowDialog(this);
+                "-NoProfile -Command \"Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe; Start-Sleep 3; if (Get-Command winget -ErrorAction SilentlyContinue) { 'winget je aktiviran - zatvorite ovaj prozor i kliknite Instaliraj ponovo.' } else { 'Nije uspjelo. Otvorite Microsoft Store -> App Installer -> Ažuriraj.' }\"").ShowDialog(this);
             Reload();
             if (_winget == null) App.Launch("ms-windows-store://pdp/?productid=9NBLGGH4NNS1");
             return true;
@@ -447,7 +457,7 @@ class SoftwarePage : Page
                 if (args.Length == 0) Log("   (nema .args fajla – otvara se instalacija, završite je ručno)");
                 return Run(f, args, capture: args.Length > 0);
             default:
-                return Run("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -Command \"Add-AppxPackage -Path '{f.Replace("'", "''")}'\"");
+                return Run("powershell.exe", $"-NoProfile -Command \"Add-AppxPackage -Path '{f.Replace("'", "''")}'\"");
         }
     }
 
@@ -463,7 +473,7 @@ class SoftwarePage : Page
     {
         try
         {
-            var psi = new ProcessStartInfo(file, args) { UseShellExecute = !capture, CreateNoWindow = capture };
+            var psi = new ProcessStartInfo(App.SystemTool(file), args) { UseShellExecute = !capture, CreateNoWindow = capture };
             if (capture)
             {
                 psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;

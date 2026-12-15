@@ -54,6 +54,11 @@ class ReportPage : Page
         btns.Controls.Add(new UiButton("Kopiraj tekst izvještaja", BtnKind.Secondary, () => App.Copy(_preview.Text)) { AutoSize = false, Size = new Size(Theme.S(188), Theme.S(36)) });
         btns.Controls.Add(new UiButton("Otvori folder", BtnKind.Secondary, () => App.OpenFolder(AppPaths.ReportsDir)) { AutoSize = false, Size = new Size(Theme.S(188), Theme.S(36)) });
 
+        btns.Resize += (s, e) =>
+        {
+            int w = btns.ClientSize.Width;
+            foreach (Control b in btns.Controls) b.Width = Math.Max(1, (b == save ? w : w / 2) - b.Margin.Horizontal);
+        };
         _last.Dock = DockStyle.Top; _last.Height = Theme.S(54);
         _testsSum.Dock = DockStyle.Top; _testsSum.Height = Theme.S(44);
 
@@ -68,8 +73,9 @@ class ReportPage : Page
 
         // ---- desna kartica: pregled
         var prev = new Card("Pregled izvještaja", "ovako izgleda TXT izvještaj koji se sprema");
-        var pb = Ui.Flow(false, FlowDirection.RightToLeft); pb.Height = Theme.S(40);
-        pb.Controls.Add(new UiButton("Osvježi pregled", BtnKind.Ghost, RefreshPreview));
+        var pb = Ui.Flow(true, FlowDirection.RightToLeft); pb.AutoSize = true;
+        pb.Controls.Add(new UiButton("Za kupca • HTML", BtnKind.Secondary, CustomerReport.Save));
+        pb.Controls.Add(new UiButton("Osvježi", BtnKind.Ghost, RefreshPreview));
         Ui.AddFill(prev, _preview);
         Ui.AddBottom(prev, pb);
 

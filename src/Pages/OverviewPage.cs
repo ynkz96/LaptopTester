@@ -262,8 +262,8 @@ class OverviewPage : Page
         HB("Kopiraj S/N", G.Copy, () => App.Copy(App.Hw?.Get("Serial")));
         HB("Red za Excel", G.Copy, () => { if (App.Hw != null) App.Copy(ReportBuilder.TsvRow(App.Hw)); });
         HB("Sve informacije", G.Info, ShowAll);
-        HB("Garancija", G.Shield, () => Vendor.OpenWarranty(App.Hw));
-        HB("Drajveri proizvođača", G.Download, () => Vendor.OpenDrivers(App.Hw));
+        HB("Garancija ↗", G.Shield, () => Vendor.OpenWarranty(App.Hw));
+        HB("Drajveri proizvođača ↗", G.Download, () => Vendor.OpenDrivers(App.Hw));
         _hero.Controls.Add(_heroBtns);
         _hero.Resize += (s, e) => LayoutHero();
 
@@ -286,6 +286,9 @@ class OverviewPage : Page
         // ---- Upozorenja
         var warnCard = new Card("Upozorenja i napomene", null, G.Warning) { HeadColor = Theme.Warn };
         _warnTitle = warnCard.TitleLabel;
+        var intake = new UiButton("Brzi prijem", BtnKind.Ghost, ShowIntake)
+            { AutoSize = false, Size = new Size(Theme.S(140), Theme.S(31)), Dock = DockStyle.Right };
+        _warnTitle.Parent.Controls.Add(intake);
         _warn.Columns.Add("", Theme.S(600));
         _warn.Resize += (s, e) => { if (_warn.Columns.Count > 0) _warn.Columns[0].Width = Math.Max(100, _warn.ClientSize.Width - 4); };
         _warn.DoubleClick += (s, e) => { if (_warn.SelectedItems.Count > 0) App.Copy(_warn.SelectedItems[0].ToolTipText); };
@@ -301,8 +304,22 @@ class OverviewPage : Page
     void LayoutHero()
     {
         _ring.Location = new Point(_hero.Width - _ring.Width - Theme.S(28), (_hero.Height - _ring.Height) / 2);
+        var buttons = _heroBtns.Controls.Cast<UiButton>().ToArray();
+        var shortNames = new[] { "S/N", "Excel", "Detalji", "Garancija ↗", "Drajveri ↗" };
+        int room = Math.Max(100, _ring.Left - Theme.S(30));
+        bool compact = room < Theme.S(820);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            var button = buttons[i];
+            if (button.Tag == null) { button.Tag = (button.Text, button.Glyph); _tip.SetToolTip(button, button.Text); }
+            var (title, glyph) = ((string, string))button.Tag;
+            button.Glyph = compact ? "" : glyph;
+            button.Text = compact && i < shortNames.Length ? shortNames[i] : title;
+            button.AutoSize = !compact;
+            if (compact) button.Width = room / buttons.Length - button.Margin.Horizontal;
+        }
+        _heroBtns.MaximumSize = new Size(room, 0);
         _heroBtns.Location = new Point(Theme.S(18), _hero.Height - _heroBtns.Height - Theme.S(12));
-        _heroBtns.MaximumSize = new Size(Math.Max(100, _ring.Left - Theme.S(30)), 0);
         _hero.Invalidate();
     }
 
@@ -316,10 +333,10 @@ class OverviewPage : Page
             TextRenderer.DrawText(g, StatTile.Fit(_name, nf, maxW), nf, new Point(x, Theme.S(14)), Color.White, TextFormatFlags.NoPadding);
         // "pilule" s podacima
         int cx = Theme.S(24), cy = Theme.S(56);
-        foreach (var c in _chips)
+        foreach (var c in _chips.Where(x => x.Length > 0))
         {
             var w = TextRenderer.MeasureText(c, Theme.SmallBold).Width + Theme.S(18);
-            if (cx + w > _ring.Left - Theme.S(24)) break;
+            if (cx + w > _ring.Left - Theme.S(24) - TextRenderer.MeasureText(_scoreSub, Theme.Small).Width) break;
             var r = new Rectangle(cx, cy, w, Theme.S(24));
             using (var p = Theme.Round(r, r.Height / 2f)) using (var b = new SolidBrush(Color.FromArgb(48, 255, 255, 255))) g.FillPath(b, p);
             TextRenderer.DrawText(g, c, Theme.SmallBold, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
@@ -410,7 +427,7 @@ class OverviewPage : Page
         if (h.Get("SmartCard") == "Da") dev.Add("Smart card");
         if (h.Get("Touch") == "Da") dev.Add("touchscreen");
         int probs = h.ProblemDevices.Count(p => !p.EndsWith("onemogućen"));
-        _tiles["dev"].Set(probs > 0 ? $"{probs} uređaj(a) bez drajvera" : "Svi drajveri instalirani", string.Join(" · ", dev), probs > 0 ? Lvl.Warn : Lvl.Good);
+        _tiles["dev"].Set(!h.DevicesChecked ? "Nije provjereno" : probs > 0 ? $"{probs} uređaj(a) s problemom" : "Bez prijavljenih problema", string.Join(" · ", dev), !h.DevicesChecked ? Lvl.Normal : probs > 0 ? Lvl.Warn : Lvl.Good);
 
         // Sigurnost
         var secIssues = new List<string>();
@@ -421,9 +438,9 @@ class OverviewPage : Page
         if (h.Get("Computrace").StartsWith("Aktivan")) secIssues.Add("Computrace");
         if (h.Get("BitLocker").StartsWith("Uključen")) secIssues.Add("BitLocker");
         bool secBad = h.Get("BiosPassword").StartsWith("Da") || h.Get("Autopilot").StartsWith("Da") || h.Get("Computrace").StartsWith("Aktivan");
-        _tiles["sec"].Set(secIssues.Count == 0 ? "Bez zaključavanja" : string.Join(", ", secIssues),
+        _tiles["sec"].Set(secIssues.Count == 0 ? (h.Get("Autopilot").Length == 0 ? "Nije provjereno" : "Nema uočenih blokada") : string.Join(", ", secIssues),
             Join(" · ", "BIOS lozinka: " + Or(h.Get("BiosPassword"), "?"), "Autopilot: " + Or(h.Get("Autopilot"), "?"), "BitLocker: " + Or(h.Get("BitLocker"), "?")),
-            secIssues.Count == 0 ? Lvl.Good : secBad ? Lvl.Bad : Lvl.Warn);
+            secIssues.Count == 0 ? Lvl.Normal : secBad ? Lvl.Bad : Lvl.Warn);
 
         // Stabilnost
         int.TryParse(h.Get("Bsod"), out int bsod); int.TryParse(h.Get("Whea"), out int whea);
@@ -440,7 +457,7 @@ class OverviewPage : Page
         _warn.Items.Clear();
         foreach (var (lvl, text) in h.Warnings.OrderBy(w => w.lvl == Lvl.Bad ? 0 : 1))
             _warn.Items.Add(new ListViewItem((lvl == Lvl.Bad ? "✖  " : "⚠  ") + text) { ForeColor = Theme.Fore(lvl), ToolTipText = text });
-        if (h.Warnings.Count == 0) _warn.Items.Add(new ListViewItem("✔  Nema upozorenja – sve izgleda ispravno.") { ForeColor = Theme.Ok });
+        if (h.Warnings.Count == 0) _warn.Items.Add(new ListViewItem("Nema upozorenja u dostupnim podacima.") { ForeColor = Theme.Muted });
         _warn.EndUpdate();
         if (_warnTitle != null) _warnTitle.Text = h.Warnings.Count > 0 ? $"Upozorenja i napomene ({h.Warnings.Count})" : "Upozorenja i napomene";
 
@@ -449,16 +466,16 @@ class OverviewPage : Page
         LayoutHero();
     }
 
-    void UpdateTestsTile()
+    internal void UpdateTestsTile()
     {
         var all = App.Results.Tests.ToList();
         int done = all.Count(t => t.Status != TStatus.None), fail = all.Count(t => t.Status == TStatus.Fail);
-        _tiles["tests"].Set($"{done} / {all.Count} urađeno", fail > 0 ? "Neispravno: " + string.Join(", ", all.Where(t => t.Status == TStatus.Fail).Select(t => t.Name)) : done == 0 ? "Pokrenite čarobnjak na stranici Testovi" : "Bez neispravnih",
+        _tiles["tests"].Set($"{done} / {all.Count} urađeno", fail > 0 ? "Neispravno: " + string.Join(", ", all.Where(t => t.Status == TStatus.Fail).Select(t => t.Name)) : done == 0 ? "Pokrenite čarobnjak na stranici Testovi" : done < all.Count ? $"Nije testirano: {all.Count - done}" : $"Ispravno: {all.Count(t => t.Status == TStatus.Pass)} · N/A: {all.Count(t => t.Status == TStatus.Skip)}",
             fail > 0 ? Lvl.Bad : done == all.Count ? Lvl.Good : Lvl.Normal);
         if (App.Hw == null) return;
         var (score, label, color) = Score(App.Hw);
         _ring.Set(score, label, color);
-        _scoreText = "Stanje uređaja";
+        _scoreText = done < all.Count ? "Početna procjena" : "Stanje uređaja";
         int warns = App.Hw.Warnings.Count;
         _scoreSub = (warns > 0 ? warns + " upozorenja" : "bez upozorenja") + $" · testovi {done}/{all.Count}";
         _hero.Invalidate();
@@ -518,6 +535,44 @@ class OverviewPage : Page
 
     static IEnumerable<InfoSection> Sec(HwInfo h, params string[] titles)
         => h == null ? Enumerable.Empty<InfoSection>() : titles.SelectMany(t => h.Sections.Where(x => x.Title.StartsWith(t, StringComparison.OrdinalIgnoreCase)));
+
+    void ShowIntake()
+    {
+        var h = App.Hw;
+        if (h == null) { App.Main.Toast("Sačekajte da se konfiguracija iščita."); return; }
+        var sections = Intake(h);
+        Open("Brzi prijem", G.Checklist, h.DisplayName, "S/N " + Or(h.Get("Serial"), "nepoznat") + "   ·   " + AppPaths.ReportsDir,
+            Lvl.Normal, sections, new (string, Action)[] {
+                ("Testovi", () => App.Main.GoTo<TestsPage>()), ("Disk i SMART", () => App.Main.GoTo<DiskPage>()),
+                ("Izvještaj", () => App.Main.GoTo<ReportPage>()) });
+    }
+
+    internal static List<InfoSection> Intake(HwInfo h)
+    {
+        var state = new InfoSection("Stanje pri prijemu");
+        var disks = h.Disks.Where(d => !d.External).ToList();
+        if (disks.Count == 0) state.Add("Disk", "Nema očitanja", Lvl.Warn);
+        foreach (var d in disks)
+            state.Add(d.Model, d.Health.HasData ? d.Health.VerdictText + (d.Health.LifeLeft.HasValue ? $" • preostalo {d.Health.LifeLeft} %" : "") : "SMART nedostupan", d.Health.Verdict);
+        state.Add("Zdravlje baterije", Or(h.Get("BatteryHealth"), "Nema očitanja"));
+        state.Add("Uređaji i drajveri", !h.DevicesChecked ? "Nije provjereno" : h.ProblemDevices.Count == 0 ? "Nema prijavljenih problema" : string.Join(" • ", h.ProblemDevices),
+            h.ProblemDevices.Count > 0 ? Lvl.Warn : Lvl.Normal);
+        foreach (var (name, key) in new[] { ("BIOS lozinka", "BiosPassword"), ("Autopilot (lokalni tragovi)", "Autopilot"),
+            ("MDM", "Mdm"), ("Entra ID", "AzureAd"), ("Computrace", "Computrace"), ("BitLocker", "BitLocker") })
+        {
+            var v = Or(h.Get(key), "Nepoznato");
+            state.Add(name, v, v.StartsWith("Da") || v.StartsWith("Aktivan") || v.StartsWith("Uključen") ? Lvl.Warn : Lvl.Normal);
+        }
+        var pending = new InfoSection("Testovi i ručne provjere");
+        foreach (var status in new[] { TStatus.Fail, TStatus.None, TStatus.Skip, TStatus.Pass })
+        {
+            var list = App.Results.All.Where(x => x.Status == status).Select(x => x.Name).ToList();
+            pending.Add($"{TestResults.Text(status)} ({list.Count})", string.Join(", ", list), TestResults.Level(status));
+        }
+        var warnings = new InfoSection("Upozorenja");
+        foreach (var w in h.Warnings) warnings.Add("Provjeriti", w.text, w.lvl);
+        return new List<InfoSection> { state, pending, warnings };
+    }
 
     void ShowAll()
     {

@@ -113,7 +113,7 @@ static class Shell
     {
         try
         {
-            var psi = new ProcessStartInfo(file, args)
+            var psi = new ProcessStartInfo(App.SystemTool(file), args)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = OemEncoding(), StandardErrorEncoding = OemEncoding()
