@@ -3,12 +3,13 @@ namespace LaptopTester;
 /// <summary>Interaktivni alati. Izvori su fiksni, bez putanja ili argumenata iz INI fajla.</summary>
 static class OnlineTools
 {
-    public enum Tool { WinUtil }
+    public enum Tool { WinUtil, Mas }
 
     /// <summary>Službeni izvori, redom: kratki link autora pa direktno zadnje izdanje na GitHubu
     /// (isti URL koji WinUtil sam koristi kad se ponovo pokreće kao administrator).</summary>
     internal static string[] Sources(Tool tool) => tool switch
     {
+        Tool.Mas => new[] { "https://get.activated.win" },
         Tool.WinUtil => new[] { "https://christitus.com/win", "https://github.com/ChrisTitusTech/winutil/releases/latest/download/winutil.ps1" },
         _ => throw new ArgumentOutOfRangeException(nameof(tool))
     };
@@ -26,6 +27,20 @@ static class OnlineTools
     internal static string Script(Tool tool)
     {
         string urls = string.Join(",", Sources(tool).Select(u => "'" + u + "'"));
+        if (tool == Tool.Mas)
+            return string.Join("\n", new[]
+            {
+                "$Host.UI.RawUI.WindowTitle = 'LaptopTester - Massgrave (MAS)'",
+                "try {",
+                "  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
+                "  $code = Invoke-RestMethod -UseBasicParsing -Uri " + urls + " -TimeoutSec 60 -ErrorAction Stop",
+                "  if ($code -isnot [string] -or [string]::IsNullOrWhiteSpace($code) -or $code -match '" + HtmlPattern + "') { throw 'Neocekivan odgovor servera.' }",
+                "  & ([ScriptBlock]::Create($code))",
+                "} catch {",
+                "  Write-Host ('Massgrave: ' + $_.Exception.Message) -ForegroundColor Red",
+                "  Read-Host 'Enter za izlaz' | Out-Null; exit 1",
+                "}"
+            });
         return string.Join("\n", new[]
         {
             "$Host.UI.RawUI.WindowTitle = 'LaptopTester - Chris Titus WinUtil'",
@@ -62,6 +77,12 @@ static class OnlineTools
     /// kad se ponovo pokreće kao administrator) – politika postavljena preko Group Policy-ja i dalje ima prednost.</summary>
     internal static ProcessStartInfo StartInfo(Tool tool)
     {
+        if (tool == Tool.Mas)
+            return new ProcessStartInfo(App.PowerShell, "-NoLogo -NoProfile -Command \"" + Script(tool) + "\"")
+            {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory,
+                WindowStyle = ProcessWindowStyle.Normal
+            };
         string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(tool)));
         return new ProcessStartInfo(App.PowerShell, "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand " + encoded)
         {
@@ -72,8 +93,10 @@ static class OnlineTools
 
     public static void Open(Tool tool)
     {
-        const string title = "Chris Titus Tech • WinUtil";
-        const string purpose = "Instalacije, podešavanja i popravke Windowsa. Provjerite odabrane promjene u WinUtilu.";
+        bool mas = tool == Tool.Mas;
+        string title = mas ? "Massgrave • Microsoft Activation Scripts" : "Chris Titus Tech • WinUtil";
+        string purpose = mas ? "Windows i Office • Koristite samo na uređajima s odgovarajućom licencom."
+                             : "Instalacije, podešavanja i popravke Windowsa. Provjerite odabrane promjene u WinUtilu.";
         string prompt = purpose + "\n\nIzvor skripte\n" + string.Join("\n", Sources(tool)) +
             "\n\nPowerShell će preuzeti i pokrenuti trenutnu verziju s administratorskim pravima. " +
             "Sadržaj se može promijeniti i LaptopTester ne provjerava potpis skripte. Potreban je internet.\n\nOtvoriti alat?";
@@ -82,7 +105,7 @@ static class OnlineTools
         try
         {
             using var process = Process.Start(StartInfo(tool));
-            App.Main?.Toast("WinUtil se preuzima u PowerShell prozoru i otvara za 5–20 sekundi.");
+            App.Main?.Toast(mas ? "Nakon aktivacije pritisnite F5 za provjeru Windowsa." : "WinUtil se preuzima u PowerShell prozoru i otvara za 5–20 sekundi.");
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         { App.Main?.Toast("Pokretanje je otkazano."); }

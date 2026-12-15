@@ -133,8 +133,9 @@ class ToolsPage : Page
             ("Skeniraj promjene hardvera", () => RunCmd("Skeniranje hardvera", "pnputil.exe", "/scan-devices", true)),
         }, "Nedostajući drajveri");
 
-        Group("Vanjski alati", "Chris Titus WinUtil • potvrda prije pokretanja", new (string, Action)[]
+        Group("Vanjski alati", "Massgrave i Chris Titus WinUtil • potvrda prije pokretanja", new (string, Action)[]
         {
+            ("Massgrave (MAS) ↗", () => OnlineTools.Open(OnlineTools.Tool.Mas)),
             ("Chris Titus (CTT WinUtil) ↗", () => OnlineTools.Open(OnlineTools.Tool.WinUtil))
         });
 
