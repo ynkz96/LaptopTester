@@ -689,14 +689,7 @@ static class HwCollector
         {
             long code = Wmi.Long(p, "ConfigManagerErrorCode");
             if (code == 0) continue;
-            string why = code switch
-            {
-                1 => "nije ispravno konfigurisan", 3 => "drajver oštećen", 10 => "ne može se pokrenuti", 12 => "nema slobodnih resursa",
-                14 => "potreban restart", 18 => "reinstalirati drajver", 19 => "registar oštećen", 21 => "uklanja se", 22 => "onemogućen",
-                24 => "nije prisutan", 28 => "DRAJVER NIJE INSTALIRAN", 31 => "drajver se ne učitava", 37 => "drajver nije uspio",
-                39 => "drajver nedostaje/oštećen", 43 => "uređaj prijavio grešku (kod 43)", 45 => "nije priključen", 47 => "spreman za uklanjanje",
-                48 => "drajver blokiran", 52 => "potpis drajvera", _ => "kod " + code
-            };
+            string why = DriverScan.CodeText(code);
             if (code == 45 || code == 24) continue;
             string name = Nm(p);
             if (name.Length == 0) name = Wmi.Str(p, "PNPDeviceID");

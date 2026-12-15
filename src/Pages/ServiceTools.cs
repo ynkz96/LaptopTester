@@ -77,7 +77,7 @@ static class ServiceTools
     static string Slmgr => App.Sys32("slmgr.vbs");
     const string CV = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 
-    static bool NeedAdmin(string title)
+    public static bool NeedAdmin(string title)
     {
         if (App.IsAdmin) return true;
         if (MessageBox.Show(App.Main, "Ova operacija zahtijeva administratorska prava.\n\nPokrenuti program ponovo kao administrator?", title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)

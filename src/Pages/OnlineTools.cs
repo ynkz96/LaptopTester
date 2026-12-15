@@ -1,13 +1,13 @@
 namespace LaptopTester;
 
-/// <summary>Interaktivni alati. Izvori su fiksni, bez putanja ili argumenata iz INI fajla.</summary>
+/// <summary>Interaktivni alati. Izvori su fiksni, bez putanja ili argumenata iz INI fajla.
+/// Skripte za neovlaštenu aktivaciju (MAS, KMS i sl.) se namjerno ne nude – vidi AGENTS.md.</summary>
 static class OnlineTools
 {
-    public enum Tool { Mas, WinUtil }
+    public enum Tool { WinUtil }
 
     static string Source(Tool tool) => tool switch
     {
-        Tool.Mas => "https://get.activated.win",
         Tool.WinUtil => "https://christitus.com/win",
         _ => throw new ArgumentOutOfRangeException(nameof(tool))
     };
@@ -29,10 +29,8 @@ static class OnlineTools
 
     public static void Open(Tool tool)
     {
-        bool mas = tool == Tool.Mas;
-        string title = mas ? "Massgrave • Microsoft Activation Scripts" : "Chris Titus Tech • WinUtil";
-        string purpose = mas ? "Windows i Office • Koristite samo na uređajima s odgovarajućom licencom. Alat ne daje licencu."
-                             : "Instalacije, podešavanja i popravke Windowsa. Provjerite odabrane promjene u WinUtilu.";
+        const string title = "Chris Titus Tech • WinUtil";
+        const string purpose = "Instalacije, podešavanja i popravke Windowsa. Provjerite odabrane promjene u WinUtilu.";
         string prompt = purpose + "\n\nIzvor skripte\n" + Source(tool) +
             "\n\nPowerShell će preuzeti i pokrenuti trenutnu verziju s administratorskim pravima. " +
             "Sadržaj se može promijeniti i LaptopTester ne provjerava potpis skripte. Potreban je internet.\n\nOtvoriti alat?";
@@ -41,7 +39,7 @@ static class OnlineTools
         try
         {
             using var process = Process.Start(StartInfo(tool));
-            App.Main?.Toast(mas ? "Nakon zatvaranja alata pritisnite F5 za provjeru Windowsa." : "Provjerite WinUtil u zasebnom prozoru.");
+            App.Main?.Toast("Provjerite WinUtil u zasebnom prozoru.");
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         { App.Main?.Toast("Pokretanje je otkazano."); }

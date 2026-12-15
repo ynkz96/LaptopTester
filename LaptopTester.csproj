@@ -14,13 +14,19 @@
     <Optimize>true</Optimize>
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Product>LaptopTester</Product>
     <Description>LaptopTester - servis i testiranje laptopa</Description>
     <Copyright>2026</Copyright>
     <NoWarn>CS0649;CS0169;CS0414;CA1416</NoWarn>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- testni alat ima svoj projekat -->
+    <Compile Remove="tools\**" />
+    <None Remove="tools\**" />
+    <EmbeddedResource Remove="tools\**" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Management" />
     <Reference Include="System.Windows.Forms" />

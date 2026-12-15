@@ -11,7 +11,20 @@ static class H
     static Assembly A; static Form _open; static readonly string[] Keys = { "keyboard", "display", "speakers", "mic", "touchpad", "camera", "ports", "battery", "wireless" };
     static Type T(string n) => A.GetType("LaptopTester." + n, true);
     static object SF(Type t, string f) => (object)t.GetField(f, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null) ?? t.GetProperty(f, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null);
-    static object Call(object o, string m, params object[] a) { var t = o as Type ?? o.GetType(); var mi = t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).First(x => x.Name == m && x.GetParameters().Length == a.Length); return mi.Invoke(o is Type ? null : o, a); }
+    static object Call(object o, string m, params object[] a)
+    {
+        var t = o as Type ?? o.GetType();
+        var all = t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Where(x => x.Name == m).ToList();
+        var mi = all.FirstOrDefault(x => x.GetParameters().Length == a.Length)
+              ?? all.First(x => x.GetParameters().Length > a.Length && x.GetParameters().Skip(a.Length).All(p => p.IsOptional));
+        var args = a.Concat(mi.GetParameters().Skip(a.Length).Select(p => p.DefaultValue)).ToArray();
+        return mi.Invoke(o is Type ? null : o, args);
+    }
+    static void SetS(Type t, string f, object v)
+    {
+        var fi = t.GetField(f, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        if (fi != null) fi.SetValue(null, v); else t.GetProperty(f, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).SetValue(null, v);
+    }
     static object F(object o, string f) => o.GetType().GetField(f, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(o);
     static void SetF(object o, string f, object v) => o.GetType().GetField(f, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).SetValue(o, v);
 
@@ -113,7 +126,7 @@ static class H
                         foreach (var tup in pages) { var page = tup.GetType().GetField("Item2").GetValue(tup); if (page.GetType().Name == "PerfPage") pp = page; }
                         Call(form, "Navigate", pp); ph = 2; return;
                     }
-                    if (ph == 2) { Snap(form, outDir, "perf_intro"); 
+                    if (ph == 2) { Snap(form, outDir, "perf_intro");
                         var prof = F(pp, "_prof"); prof.GetType().GetField("Selected").SetValue(prof, 0);
                         ((CheckBox)F(pp, "_cGpu")).Checked = false;
                         ((ComboBox)F(pp, "_stressDur")).SelectedIndex = 1;
@@ -155,7 +168,7 @@ static class H
             var rnd = new Random(5);
             Func<long, int, double> fake = (off, len) => { double pos = off / 256060514304.0; System.Threading.Thread.SpinWait(2000);
                 if (pos > 0.62 && pos < 0.625) return rnd.Next(4) == 0 ? -1 : 800; if (rnd.Next(400) == 0) return 220; if (rnd.Next(60) == 0) return 30; return 2 + rnd.NextDouble() * 5; };
-            T("SurfaceScanForm").GetField("ReaderOverride").SetValue(null, fake);
+            SetS(T("SurfaceScanForm"), "ReaderOverride", fake);
             var t4 = new Timer { Interval = 1500 };
             t4.Tick += (s, e) =>
             {
@@ -164,11 +177,38 @@ static class H
                     if (ph == 0) { if ((bool)F(form, "_collecting")) return; Inject(form, pages); ph = 1; return; }
                     if (ph == 1) { ph = 2; form.BeginInvoke((Action)(() => { sf = (Form)Activator.CreateInstance(T("SurfaceScanForm"), new object[] { 0 }); sf.Show(form); })); return; }
                     if (ph == 2) { if (Environment.GetEnvironmentVariable("H_FULL") == "1") ((ComboBox)F(sf, "_mode")).SelectedIndex = 1; Call(sf, "Start"); ph = 3; return; }
-                    if (ph == 3) { if ((bool)F(sf, "_running")) { Snap(sf, outDir, "surface_running"); return; } Snap(sf, outDir, "surface_done"); Console.WriteLine("SUM: " + T("SurfaceScanForm").GetField("LastSummary").GetValue(null)); t4.Stop(); form.Close(); }
+                    if (ph == 3) { if ((bool)F(sf, "_running")) { Snap(sf, outDir, "surface_running"); return; } Snap(sf, outDir, "surface_done"); Console.WriteLine("SUM: " + SF(T("SurfaceScanForm"), "LastSummary")); t4.Stop(); form.Close(); }
                 }
                 catch (Exception ex) { Console.WriteLine("H: " + ex); t4.Stop(); Application.Exit(); }
             };
             form.Shown += (s, e) => t4.Start();
+            Application.Run(form);
+            return;
+        }
+        if (args.Length > 1 && args[1] == "drivers")
+        {
+            int ph = 0, wait = 0; Form df = null;
+            var t6 = new Timer { Interval = 1200 };
+            t6.Tick += (s, e) =>
+            {
+                try
+                {
+                    if (ph == 0) { if ((bool)F(form, "_collecting")) return; Inject(form, pages); ph = 1; return; }
+                    if (ph == 1)
+                    {
+                        SetupDrivers();
+                        ph = 2;
+                        form.BeginInvoke((Action)(() => { df = (Form)Activator.CreateInstance(T("DriverForm")); df.Show(form); }));
+                        return;
+                    }
+                    if (ph == 2) { Snap(df, outDir, "drivers_searching"); ph = 3; return; }
+                    if (ph == 3) { if ((bool)F(df, "_wuSearching") || (bool)F(df, "_busy")) { if (++wait < 20) return; } ph = 4; return; }
+                    if (ph == 4) { Snap(df, outDir, "drivers"); var lv = (ListView)F(df, "_list"); if (lv.Items.Count > 2) { lv.SelectedItems.Clear(); lv.Items[2].Selected = true; } ph = 5; return; }
+                    if (ph == 5) { Snap(df, outDir, "drivers_sel"); Console.WriteLine("LOG:\n" + ((TextBox)F(df, "_log")).Text); t6.Stop(); df.Close(); form.Close(); }
+                }
+                catch (Exception ex) { Console.WriteLine("H: " + ex); t6.Stop(); Application.Exit(); }
+            };
+            form.Shown += (s, e) => t6.Start();
             Application.Run(form);
             return;
         }
@@ -214,6 +254,75 @@ static class H
         }
         form.Shown += (s, e) => timer.Start();
         Application.Run(form);
+    }
+
+    public static Func<TV> Const<TV>(TV v) => () => v;
+    public static Func<TV> Slow<TV>(TV v) => () => { System.Threading.Thread.Sleep(2500); return v; };
+
+    static object NewDev(string name, string cls, int code, string svc, string inst, string[] hw, string[] compat)
+    {
+        var d = Activator.CreateInstance(T("DriverDevice"));
+        SetF(d, "Name", name); SetF(d, "Class", cls); SetF(d, "Code", code); SetF(d, "Service", svc); SetF(d, "InstanceId", inst);
+        SetF(d, "HardwareIds", hw); SetF(d, "CompatibleIds", compat);
+        SetF(d, "Generic", code == 0);
+        return d;
+    }
+
+    static object NewWu(string title, string hwid, string cls, string mfg, string model, int y, int m, double mb)
+    {
+        var w = Activator.CreateInstance(T("WuDriver"));
+        SetF(w, "Title", title); SetF(w, "HardwareId", hwid); SetF(w, "Class", cls); SetF(w, "Manufacturer", mfg); SetF(w, "Model", model);
+        SetF(w, "Date", (DateTime?)new DateTime(y, m, 10)); SetF(w, "SizeMB", mb); SetF(w, "UpdateId", Guid.NewGuid().ToString());
+        return w;
+    }
+
+    static void SetupDrivers()
+    {
+        var devT = T("DriverDevice"); var wuT = T("WuDriver");
+        var devs = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(devT));
+        devs.Add(NewDev("PCI Simple Communications Controller", "", 28, "", @"PCI\VEN_8086&DEV_A0E0&SUBSYS_380117AA&REV_20\3&11583659&0&B0",
+            new[] { @"PCI\VEN_8086&DEV_A0E0&SUBSYS_380117AA&REV_20", @"PCI\VEN_8086&DEV_A0E0&SUBSYS_380117AA", @"PCI\VEN_8086&DEV_A0E0" }, new[] { @"PCI\VEN_8086&CC_078000", @"PCI\CC_0780" }));
+        devs.Add(NewDev("SM Bus Controller", "", 28, "", @"PCI\VEN_8086&DEV_A0A3&SUBSYS_380117AA&REV_20\3&11583659&0&FC",
+            new[] { @"PCI\VEN_8086&DEV_A0A3&SUBSYS_380117AA&REV_20", @"PCI\VEN_8086&DEV_A0A3" }, new[] { @"PCI\CC_0C0500", @"PCI\CC_0C05" }));
+        devs.Add(NewDev("PCI Data Acquisition and Signal Processing Controller", "", 28, "", @"PCI\VEN_8086&DEV_A0E8&SUBSYS_380117AA&REV_20\3&11583659&0&A8",
+            new[] { @"PCI\VEN_8086&DEV_A0E8&SUBSYS_380117AA&REV_20", @"PCI\VEN_8086&DEV_A0E8" }, new[] { @"PCI\CC_0C8000", @"PCI\CC_0C80" }));
+        devs.Add(NewDev("PCI Device", "", 28, "", @"PCI\VEN_8086&DEV_9A03&SUBSYS_380117AA&REV_01\3&11583659&0&20",
+            new[] { @"PCI\VEN_8086&DEV_9A03&SUBSYS_380117AA&REV_01", @"PCI\VEN_8086&DEV_9A03" }, new[] { @"PCI\CC_118000", @"PCI\CC_1180" }));
+        devs.Add(NewDev("Unknown device", "", 28, "", @"ACPI\INT33A1\0", new[] { @"ACPI\VEN_INT&DEV_33A1", @"ACPI\INT33A1", "*INT33A1" }, new string[0]));
+        devs.Add(NewDev("Unknown device", "", 28, "", @"ACPI\VPC2004\0", new[] { @"ACPI\VPC2004", "*VPC2004" }, new string[0]));
+        devs.Add(NewDev("Unknown device", "", 28, "", @"USB\VID_06CB&PID_00BD\a1b2c3", new[] { @"USB\VID_06CB&PID_00BD&REV_0000", @"USB\VID_06CB&PID_00BD" }, new[] { @"USB\Class_FF&SubClass_10", @"USB\Class_FF" }));
+        devs.Add(NewDev("PCI Device", "", 28, "", @"PCI\VEN_10EC&DEV_525A&SUBSYS_380117AA&REV_01\4&2a5c1f&0&00E8",
+            new[] { @"PCI\VEN_10EC&DEV_525A&SUBSYS_380117AA&REV_01", @"PCI\VEN_10EC&DEV_525A" }, new[] { @"PCI\CC_FF0000", @"PCI\CC_FF00" }));
+        devs.Add(NewDev("Microsoft Basic Display Adapter", "Display", 0, "BasicDisplay", @"PCI\VEN_8086&DEV_9A49&SUBSYS_380117AA&REV_01\3&11583659&0&10",
+            new[] { @"PCI\VEN_8086&DEV_9A49&SUBSYS_380117AA&REV_01", @"PCI\VEN_8086&DEV_9A49" }, new[] { @"PCI\CC_030000", @"PCI\CC_0300" }));
+        devs.Add(NewDev("High Definition Audio Device", "MEDIA", 0, "HdAudAddService", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0257&SUBSYS_17AA380E&REV_1000\4&1",
+            new[] { @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0257&SUBSYS_17AA380E&REV_1000", @"HDAUDIO\FUNC_01&VEN_10EC&DEV_0257" }, new string[0]));
+        devs.Add(NewDev("Bluetooth Peripheral Device", "", 28, "", @"BTHENUM\{0000110A-0000-1000-8000-00805F9B34FB}_VID&0001004C\8&1", new[] { @"BTHENUM\{0000110A-0000-1000-8000-00805F9B34FB}_VID&0001004C" }, new string[0]));
+        devs.Add(NewDev("Integrated Camera", "Camera", 22, "usbvideo", @"USB\VID_5986&PID_2113&MI_00\6&1", new[] { @"USB\VID_5986&PID_2113&MI_00" }, new string[0]));
+        var wus = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(wuT));
+        wus.Add(NewWu("Intel - System - 2406.5.5.0", @"PCI\VEN_8086&DEV_A0E0", "System", "Intel", "Intel(R) Management Engine Interface #1", 2024, 3, 2.9));
+        wus.Add(NewWu("Intel - Display - 31.0.101.2128", @"PCI\VEN_8086&DEV_9A49", "Display", "Intel Corporation", "Intel(R) Iris(R) Xe Graphics", 2024, 6, 412));
+        wus.Add(NewWu("Intel - System - 8.7.10600.20700", @"PCI\VEN_8086&DEV_9A03", "System", "Intel", "Intel(R) Dynamic Tuning Processor Participant", 2022, 9, 1.2));
+        wus.Add(NewWu("Synaptics - Biometric - 5.5.3601.1026", @"USB\VID_06CB&PID_00BD", "Biometric", "Synaptics", "Synaptics FP Sensors (WBF) (PID=00bd)", 2021, 11, 3.4));
+        wus.Add(NewWu("Intel - SoftwareComponent - 23.40.0.4", @"PCI\VEN_8086&DEV_A0F0", "Net", "Intel", "Intel(R) Wi-Fi 6 AX201 160MHz", 2024, 2, 33));
+        wus.Add(NewWu("Realtek - Bluetooth - 1.9.1051.3000", @"USB\VID_0BDA&PID_B00A", "Bluetooth", "Realtek", "Realtek Bluetooth Adapter", 2023, 5, 7));
+        SetS(T("DriverScan"), "Override", typeof(H).GetMethod("Const").MakeGenericMethod(devs.GetType()).Invoke(null, new object[] { devs }));
+        SetS(T("WuDrivers"), "SearchOverride", typeof(H).GetMethod("Slow").MakeGenericMethod(wus.GetType()).Invoke(null, new object[] { wus }));
+        // lažni USB folder s drajverima za ovaj model
+        string root = (string)SF(T("AppPaths"), "DriversDir");
+        string model = (string)Call(T("DriverTools"), "ModelFolderName");
+        void Inf(string sub, string file, params string[] ids)
+        {
+            var dir = System.IO.Path.Combine(root, model, sub); System.IO.Directory.CreateDirectory(dir);
+            var sb = new System.Text.StringBuilder("[Version]\r\nSignature=\"$WINDOWS NT$\"\r\n[Manufacturer]\r\n%MFG%=Models,NTamd64\r\n[Models.NTamd64]\r\n");
+            foreach (var id in ids) sb.Append("%Dev% = Inst, " + id + " ; PCI\\VEN_FFFF&DEV_0000\r\n");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, file), sb.ToString(), System.Text.Encoding.Unicode);
+        }
+        Inf("serialio", "iaLPSS2_I2C_TGL.inf", @"PCI\VEN_8086&DEV_A0E8", @"PCI\VEN_8086&DEV_A0E9");
+        Inf("energy", "LenovoEnergyMgmt.inf", @"ACPI\VPC2004");
+        Inf("cardreader", "RtsPer.inf", @"PCI\VEN_10EC&DEV_525A&SUBSYS_380117AA", @"PCI\VEN_10EC&DEV_525A");
+        Inf("chipset", "SmbusTGL.inf", @"PCI\VEN_8086&DEV_A0A3");
+        Console.WriteLine("DRAJVERI: " + System.IO.Path.Combine(root, model));
     }
 
     static void Snap(Form f, string dir, string name)

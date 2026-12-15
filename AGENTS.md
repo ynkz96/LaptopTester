@@ -35,6 +35,8 @@ i daje pouzdan, razumljiv zaključak o stanju svakog komada.
 - **Samo legalna aktivacija Windowsa/Officea** (OEM ključ iz BIOS-a, uneseni ključ, `slmgr`,
   `changepk`). **Ne integrisati MAS/massgrave, KMS emulatore ni bilo kakve "crack" skripte**:
   laptopi se prodaju, to je pravni rizik za firmu. Korisnik je to već tražio i odbijeno je.
+  Codex je u 1.2.0 dodao MAS pokretač u `OnlineTools`; pri spajanju u 1.3.0 je uklonjen
+  (ostao je samo Chris Titus WinUtil). **Ne vraćati ga** ni pod drugim imenom.
 - **Nikad ne srušiti program zbog nedostupnog podatka.** Svaki korak prikupljanja je izolovan
   (`try/catch`, `Step(...)` u `HwCollector`); nedostupno = "Nepoznato"/"n/d", ne izuzetak.
 - **Destruktivne akcije** (BitLocker off, deinstalacija, Sysprep, reset, brisanje) uvijek traže potvrdu.
@@ -45,7 +47,11 @@ i daje pouzdan, razumljiv zaključak o stanju svakog komada.
   kolona upisati u `PROCITAJ.txt` (sekcija "UVOZ U INTERNI SISTEM").
 - **`PROCITAJ.txt`** je UTF-8 **s BOM-om** i **CRLF** krajevima linija (čita se u Notepadu).
   Ako ga mijenjaš Pythonom: `open(..., 'w', encoding='utf-8-sig', newline='')` i `\r\n`.
-- **Verzija** je na dva mjesta: `src/Program.cs` (`Program.Version`) i `LaptopTester.csproj` (`<Version>`).
+- **Verzija** je na tri mjesta: `src/Program.cs` (`Program.Version`), `LaptopTester.csproj` (`<Version>`)
+  i `app.manifest` (`assemblyIdentity version="X.Y.Z.0"`).
+- **Instalacija drajvera** ide samo iz legitimnih izvora: `pnputil` iz foldera koji je tehničar
+  izvezao/odabrao, Windows Update (WUA COM) i službeni alati proizvođača. Ne dodavati
+  "driver booster" alate ni preuzimanja drajvera s neslužbenih stranica.
 - Hardverske podatke (pogotovo Lenovo/Dell/HP WMI klase) ne izmišljati. Ako nisi siguran u
   ime klase/polja, napravi to kao "best effort" s fallbackom na "Nepoznato".
 
@@ -79,10 +85,22 @@ Harness učitava `LaptopTester.exe` (ili putanju iz `LT_EXE`), ubacuje lažni `H
 - `surface`: skeniranje površine s lažnim diskom; `H_FULL=1` za kompletan način;
 - `disp`: test odziva, popravak piksela i test ekrana;
 - `label`: generiše `shots/label.html` i ispisuje tekst oglasa;
-- `report`: izvještaj.
+- `report`: izvještaj;
+- `drivers`: alat Nedostajući drajveri s 12 lažnih uređaja, 6 lažnih Windows Update drajvera
+  (sporih 2,5 s, da se vidi pretraga) i lažnim `.inf` fajlovima u `Drajveri/<model>/`
+  (`drivers_searching.png`, `drivers.png`, `drivers_sel.png`).
 Pomoćne skripte (Node + Playwright, `NODE_PATH=$(npm root -g)`): `html_pw.js <html> <png>`,
 `label_pw.js <html> <png>` (barkod se može provjeriti s `pip install zxing-cpp pillow`).
 Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `System.Xml.Linq`, `PowerStatus`.
+
+### Automatske provjere (`checks/`)
+`checks/Checks.cs.txt` su provjere bez okvira za testiranje (Codex). Na Windowsu:
+`powershell -File checks\build-local.ps1 -Test` (Roslyn iz PowerShella, pravi `bin\Checks.exe` i
+pokreće ga). Na Linuxu: napravi privremeni projekt (net472, `Microsoft.NETFramework.ReferenceAssemblies`,
+reference kao glavni csproj) koji kompajlira `src/**/*.cs` + kopiju `Checks.cs.txt` kao `.cs`,
+`StartupObject=LaptopTester.Checks`, pa `xvfb-run -a mono Checks.exe`. Pod Mono-om su očekivani
+padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i prozor baterije
+(`PowerStatus`). Sve ostalo mora biti OK.
 
 ## 4. Arhitektura (src/)
 
@@ -103,7 +121,9 @@ Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `Syst
 | `BatteryNetworkPages.cs` | Baterija (uživo, graf, powercfg) i Mreža |
 | `PerfPage.cs` | UI analize performansi (profil, faze uživo, graf, nalazi, HTML) |
 | `SoftwarePage.cs` | Katalog programa (`programi.ini`, winget, msstore, offline folder `Programi\`, Ninite fallback) |
-| `ToolsPage.cs` | Servisni alati (grupe dugmadi), `CommandRunnerForm` (komanda s izlazom uživo) |
+| `ToolsPage.cs` | Servisni alati (kartice s grupama dugmadi, filter po nazivu, `MasonryPanel` = kartice u kolone bez praznina), `CommandRunnerForm` (komanda s izlazom uživo) |
+| `DriverTool.cs` | **Nedostajući drajveri**: `DriverScan` (Win32_PnPEntity: greške ≠ 0, osnovni Windows drajver – BasicDisplay/HDAudio, onemogućeni; `Override` za testove), `DriverKnowledge` (HW ID → vrsta, šta je, paket, važnost; PCI/USB/ACPI/HDAUDIO pravila), `UsbDriverIndex` (indeks `.inf` fajlova iz `Drajveri\`), `WuDrivers` (WUA COM kasno vezivanje: pretraga/preuzimanje/instalacija drajvera, `SearchOverride`), `DriverTools` (ime foldera modela, Lenovo System Update / Dell Command Update / HP Image Assistant), `DriverForm` (UI) |
+| `OnlineTools.cs` | Pokretač Chris Titus WinUtil (potvrda, PowerShell kao admin, bez `-ExecutionPolicy Bypass`) |
 | `ServiceTools.cs` | Licenca (OEM ključ, changepk, slmgr), instalirani programi, startup, bloatware (Appx), BitLocker, sat, mreža, energija; `ListToolForm` |
 | `ReportPage.cs` | Unos meta podataka i spremanje izvještaja |
 | **Perf/** `PerfSuite.cs` | Orkestracija faza (sys, idle, cpu, stress, ram, gpu, combo, an) na pozadinskoj niti + monitor uživo |
@@ -113,7 +133,9 @@ Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `Syst
 | `SysProbe.cs` | Napajanje (powrprof), procesi u pozadini, temperatura, `LoadMeter` |
 | `PerfModel.cs` | `Finding`, `FSev`, `PerfProfile`, `PerfResult` |
 | `PerfAnalyzer.cs` | Pravila → nalazi na bosanskom (šta znači / šta uraditi), poređenje s istim modelom (`performanse.csv`), tekst i HTML izvještaj |
-| **Report/** `ReportBuilder.cs` | TXT/HTML/JSON izvještaj, `Row()` = kolone inventara, CSV/TSV |
+| `ServiceComparison.cs` | Poređenje prije/poslije servisa za isti S/N (osnova u `.sesije\`, samo potpuna mjerenja) |
+| **Report/** `ReportBuilder.cs` | TXT/HTML/JSON izvještaj, `Row()` = kolone inventara, CSV/TSV (zaštita od Excel formula u ćeliji) |
+| `CustomerReport.cs` | Sažetak za kupca (A4 HTML, bez internih podataka, licenci i mreže) |
 | `Results.cs` | `TestDefs` (13 testova), `TestResults`, `ReportMeta`, `Session` (auto-spremanje po S/N) |
 | `LabelBuilder.cs` | `Code128` (SVG barkod), naljepnica 100×62 mm, tekst za oglas (OLX) |
 | **Tests/** | `TestFormBase` + test prozori: `KeyboardTest`, `DisplayTest` (+ `DisplayExtras`: ghosting, popravak piksela), `AudioTests`, `TouchpadTest`, `PortsTest`, `SmallTests` (kamera, WiFi…), `SurfaceScan` (mapa blokova) |
@@ -129,6 +151,9 @@ Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `Syst
 - **Nova stranica:** klasa `: Page` → `AddPage("Grupa", "Naziv", G.Glif, new XPage())` u `MainForm`.
 - **Novi servisni alat:** statička metoda u `ServiceTools` → stavka u odgovarajućoj `Group(...)` u `ToolsPage`.
   Za komande koristi `CommandRunnerForm.Run(naslov, exe, args)`; za admin `ServiceTools.NeedAdmin`.
+- **Novi prepoznati uređaj za drajvere:** pravilo u `DriverKnowledge.Describe` (po PCI/USB vendoru,
+  PCI klasi ili ACPI ID-u) → `Set(d, vrsta, važnost 0–2, šta je, paket, kratki naslov)`. Provjera u
+  `checks/Checks.cs.txt` (sekcija "Driver:") i u harness modu `drivers`.
 - **Novi nalaz u analizi performansi:** pravilo u `PerfAnalyzer.Analyze` → `Finding(sev, oblast, naslov, šta znači, šta uraditi)`.
 - **Novi program u katalogu:** podrazumijevana lista u `SwCatalog` (SoftwarePage.cs); format linije
   `Kategorija | Naziv | WingetId[@msstore] | Opis | preseti | detekcija`.
@@ -151,7 +176,17 @@ Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `Syst
 
 ## 7. Stanje projekta
 
-### Urađeno (v1.1.0)
+### Historija verzija
+- **1.1.0** (Claude): kompletan alat, analiza performansi, servisni alati, naljepnica/oglas.
+- **1.2.0** (Codex, lokalno): Brzi prijem, profili po modelu (`Profili\`), poređenje prije/poslije
+  servisa, izvještaj za kupca, filter servisnih alata, `App.Redact` (OEM ključ samo zadnjih 5 znakova),
+  `App.SystemTool`/`App.PowerShell` (apsolutne putanje sistemskih alata), sigurniji DiskBench/TEMP/koš,
+  token za GPU server (`/gpu?t=…`, korijen vraća 404), `checks/`.
+- **1.3.0** (Claude): spojen 1.2.0 patch bez gubitka funkcija (MAS izbačen, vidi pravila);
+  alat **Nedostajući drajveri**; `MasonryPanel` u Servisnim alatima; harness mod `drivers`;
+  6 novih provjera drajvera u `Checks.cs.txt`.
+
+### Urađeno (do v1.3.0)
 - Iščitavanje konfiguracije + Pregled (ocjena, 12 pločica, detalji, upozorenja), garancija/drajveri po S/N.
 - 13 testova (uklj. automatska detekcija portova, čarobnjak, ručne provjere, auto-spremanje sesije).
 - Sigurnost i vlasništvo + stabilnost sistema (60 dana).
@@ -160,7 +195,9 @@ Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `Syst
 - Ekran: obrasci boja, svjetlina, test odziva (ghosting), popravak zaglavljenih piksela.
 - Programi (winget, preseti, offline USB), servisni alati (licenca, bloatware, startup, BitLocker, sat, mreža…),
   naljepnica s Code128 barkodom, tekst za oglas.
-- Izvještaji TXT/HTML/JSON + `inventar.csv`, `PROCITAJ.txt`.
+- Izvještaji TXT/HTML/JSON + `inventar.csv`, izvještaj za kupca, `PROCITAJ.txt`.
+- Nedostajući drajveri: otkrivanje (greška / osnovni drajver / onemogućen), objašnjenje i važnost,
+  instalacija s USB foldera modela, Windows Update-a, proizvoljnog foldera ili alatom proizvođača.
 
 ### Nije provjereno na stvarnom Windows laptopu (prioritet za testiranje)
 - čitanje temperature (`MSAcpi_ThermalZoneTemperature` / ThermalZoneInformation);
@@ -169,13 +206,20 @@ Pod Mono-om su normalne greške: "WMI not implemented", kernel32 P/Invoke, `Syst
 - BIOS lozinke i Computrace preko WMI-ja proizvođača (Lenovo/Dell/HP);
 - čitanje Windows Event Loga (BSOD/WHEA/disk);
 - skeniranje površine na stvarnom disku (`\\.\PhysicalDriveN`), `DwmFlush` takt;
-- winget instalacija, uklanjanje Appx paketa, slmgr/changepk tokovi.
+- winget instalacija, uklanjanje Appx paketa, slmgr/changepk tokovi;
+- **drajveri:** WUA COM pretraga/instalacija (`Microsoft.Update.Session`, `ServerSelection=2`),
+  `pnputil /add-driver … /install` i kodovi izlaza (0/3010/259), `/enable-device`, `/scan-devices`,
+  CLI Lenovo System Update (`tvsu.exe /CM …`), Dell `dcu-cli.exe /applyUpdates`, HPIA `/Operation:Analyze …`,
+  te tačnost `DriverKnowledge` pravila na stvarnim T15s / 5510 / ThinkBook 14 G2 laptopima.
 
 ## 8. Ideje za dalje (backlog, nije urađeno)
 
 - **Batch/serija mod:** jedan klik = iščitaj + automatski testovi (disk, perf Brzo, stabilnost) + spremi;
   pregled cijele serije (npr. 50× T15s) s poređenjem i "outlier" komadima.
-- **Kontrolna lista po modelu** (portovi, očekivana oprema) koja se sama učita prema MTM/SKU.
+- **Kontrolna lista po modelu:** profili u `Profili\` već pamte raspored tastature, portove i ručne
+  provjere (1.2.0); dalje: očekivana oprema (WWAN, čitač otiska, kamera) prema MTM/SKU.
+- **Drajveri:** "zlatni" paket po modelu s potvrđenim verzijama, poređenje verzija instaliranih
+  drajvera s USB paketom, BIOS/firmware ažuriranja preko alata proizvođača (samo uz potvrdu).
 - **Direktan uvoz u interni sistem** (API/HTTP POST ili dijeljeni folder) — tek kad korisnik da format/API.
 - **BIOS ažuriranje i postavke** preko alata proizvođača (Lenovo Thin Installer, Dell Command | Configure, HP BCU) — samo uz potvrdu.
 - **Provjera ventilatora** (RPM gdje WMI proizvođača to daje) i baterije pod opterećenjem (pad napona).

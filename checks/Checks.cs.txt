@@ -91,10 +91,10 @@ static class Checks
             Check(App.Results.Get("mic").Status == TStatus.Fail, "Restore session");
             Check(OverviewPage.Intake(h).SelectMany(s => s.Items).Any(i => i.K.StartsWith("Nije testirano") && i.V.Contains("Portovi")), "Intake pending");
             Check(App.SystemTool("powershell.exe") == App.PowerShell && File.Exists(App.PowerShell) && Path.IsPathRooted(App.SystemTool("cmd.exe")), "System paths");
-            foreach (var tool in new[] { OnlineTools.Tool.Mas, OnlineTools.Tool.WinUtil })
+            foreach (var tool in new[] { OnlineTools.Tool.WinUtil })
             {
                 var psi = OnlineTools.StartInfo(tool);
-                Check(psi.Verb == "runas" && psi.FileName == App.PowerShell && psi.Arguments.Contains(tool == OnlineTools.Tool.Mas ? "https://get.activated.win" : "https://christitus.com/win") && !psi.Arguments.Contains("Bypass"), "Launcher " + tool);
+                Check(psi.Verb == "runas" && psi.FileName == App.PowerShell && psi.Arguments.Contains("https://christitus.com/win") && !psi.Arguments.Contains("Bypass"), "Launcher " + tool);
                 File.WriteAllText(Path.Combine(root, tool + ".txt"), psi.Arguments.Split('"')[1]);
             }
             Check(SwCatalog.Load().Count > 40, "App catalog");
@@ -148,6 +148,27 @@ static class Checks
             systemDisk.Health.Verdict = Lvl.Good;
             MainForm.AutoDiskResult(h);
             Check(App.Results.Get("disk").Status == TStatus.Fail && !App.Results.Get("disk").Automatic, "Manual disk status preserved");
+            var vpc = new DriverDevice { Name = "Unknown device", InstanceId = @"ACPI\VPC2004\0", Code = 28, HardwareIds = new[] { @"ACPI\VPC2004", "*VPC2004" } };
+            DriverKnowledge.Describe(vpc);
+            Check(vpc.Importance == 2 && vpc.DisplayName == "Lenovo Energy Management", "Driver: VPC2004");
+            var sio = new DriverDevice { Name = "PCI Device", InstanceId = @"PCI\VEN_8086&DEV_A0E8&SUBSYS_380117AA&REV_20\3&1", Code = 28,
+                HardwareIds = new[] { @"PCI\VEN_8086&DEV_A0E8&SUBSYS_380117AA&REV_20", @"PCI\VEN_8086&DEV_A0E8" }, CompatibleIds = new[] { @"PCI\CC_0C80" } };
+            DriverKnowledge.Describe(sio);
+            Check(sio.Category == "Čipset" && sio.Importance == 2 && sio.ShortId == @"PCI\VEN_8086&DEV_A0E8", "Driver: Serial IO");
+            var bt = new DriverDevice { Name = "Bluetooth Peripheral Device", InstanceId = @"BTHENUM\{0000110A}_VID\8&1", Code = 28 };
+            DriverKnowledge.Describe(bt);
+            Check(bt.Importance == 0, "Driver: BT service optional");
+            var gfx = new DriverDevice { Name = "Microsoft Basic Display Adapter", InstanceId = @"PCI\VEN_8086&DEV_9A49\3&1", Service = "BasicDisplay", Generic = true };
+            DriverKnowledge.Describe(gfx);
+            Check(gfx.Category == "Grafika" && gfx.Importance == 2, "Driver: Basic Display");
+            var infDir = Path.Combine(root, "Drajveri", "Model", "sio"); Directory.CreateDirectory(infDir);
+            File.WriteAllText(Path.Combine(infDir, "sio.inf"), "[Models.NTamd64]\r\n%D% = I, PCI\\VEN_8086&DEV_A0E8 ; PCI\\VEN_FFFF&DEV_0001\r\n", Encoding.Unicode);
+            var idx = UsbDriverIndex.Build(Path.Combine(root, "Drajveri"), null, out int infs);
+            UsbDriverIndex.Match(sio, idx);
+            Check(infs == 1 && sio.UsbInfs.Count == 1 && !idx.ContainsKey(@"PCI\VEN_FFFF&DEV_0001"), "Driver: USB INF match");
+            var wuList = new List<WuDriver> { new WuDriver { HardwareId = @"PCI\VEN_8086&DEV_A0E8", UpdateId = "1" }, new WuDriver { HardwareId = @"PCI\VEN_8086&DEV_FFFF", UpdateId = "2" } };
+            WuDrivers.Match(new List<DriverDevice> { sio }, wuList);
+            Check(sio.Wu.Count == 1 && wuList[1].Device == null, "Driver: Windows Update match");
             using var main = new MainForm();
             var pages = Children(main).OfType<Page>().ToList();
             Check(pages.Count == 9, "All pages constructed");
@@ -158,8 +179,8 @@ static class Checks
                 Check(f != null, "Form " + def.Key);
             }
             var tools = pages.OfType<ToolsPage>().Single();
-            tools.Filter("ctt"); tools.Filter("massgrave"); tools.Filter("");
-            Check(Children(tools).OfType<UiButton>().Count(x => x.Text.Contains("WinUtil") || x.Text.Contains("Massgrave")) == 2, "Both tools");
+            tools.Filter("ctt"); tools.Filter("drajver"); tools.Filter("");
+            Check(Children(tools).OfType<UiButton>().Count(x => x.Text.Contains("WinUtil")) == 1 && !Children(tools).OfType<UiButton>().Any(x => x.Text.Contains("Massgrave")), "WinUtil, bez MAS-a");
             foreach (Page p in new Page[] { new OverviewPage(), new ToolsPage(), new ReportPage() })
             {
                 using (p)
@@ -172,7 +193,7 @@ static class Checks
                         filter.Filter("ctt");
                         Check(Children(filter).OfType<Card>().Count(c => c.Visible) == 1 &&
                             Children(filter).OfType<UiButton>().Any(c => c.Visible && c.Text.Contains("WinUtil")) &&
-                            !Children(filter).OfType<UiButton>().Any(c => c.Visible && c.Text.Contains("Massgrave")), "Filter matches only CTT");
+                            !Children(filter).OfType<UiButton>().Any(c => c.Visible && c.Text.Contains("Nedostajući")), "Filter matches only CTT");
                         filter.Filter("");
                         Check(Children(filter).OfType<Card>().All(c => c.Visible), "Filter reset");
                     }

@@ -4,6 +4,6 @@ dist/
 tools/ui-harness/bin/
 tools/ui-harness/obj/
 tools/ui-harness/out/
-tools/ui-harness/shots/
+tools/ui-harness/shots*/
 *.user
 .vs/

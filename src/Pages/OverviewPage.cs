@@ -291,7 +291,12 @@ class OverviewPage : Page
         _warnTitle.Parent.Controls.Add(intake);
         _warn.Columns.Add("", Theme.S(600));
         _warn.Resize += (s, e) => { if (_warn.Columns.Count > 0) _warn.Columns[0].Width = Math.Max(100, _warn.ClientSize.Width - 4); };
-        _warn.DoubleClick += (s, e) => { if (_warn.SelectedItems.Count > 0) App.Copy(_warn.SelectedItems[0].ToolTipText); };
+        _warn.DoubleClick += (s, e) =>
+        {
+            if (_warn.SelectedItems.Count == 0) return;
+            string t = _warn.SelectedItems[0].ToolTipText ?? "";
+            if (t.IndexOf("drajver", StringComparison.OrdinalIgnoreCase) >= 0) DriverForm.ShowTool(); else App.Copy(t);
+        };
         Ui.AddFill(warnCard, _warn);
 
         Ui.AddFill(this, grid);
@@ -456,7 +461,7 @@ class OverviewPage : Page
         _warn.BeginUpdate();
         _warn.Items.Clear();
         foreach (var (lvl, text) in h.Warnings.OrderBy(w => w.lvl == Lvl.Bad ? 0 : 1))
-            _warn.Items.Add(new ListViewItem((lvl == Lvl.Bad ? "✖  " : "⚠  ") + text) { ForeColor = Theme.Fore(lvl), ToolTipText = text });
+            _warn.Items.Add(new ListViewItem((lvl == Lvl.Bad ? "✖  " : "⚠  ") + text + (text.IndexOf("drajver", StringComparison.OrdinalIgnoreCase) >= 0 ? "   → dvoklik: Nedostajući drajveri" : "")) { ForeColor = Theme.Fore(lvl), ToolTipText = text });
         if (h.Warnings.Count == 0) _warn.Items.Add(new ListViewItem("Nema upozorenja u dostupnim podacima.") { ForeColor = Theme.Muted });
         _warn.EndUpdate();
         if (_warnTitle != null) _warnTitle.Text = h.Warnings.Count > 0 ? $"Upozorenja i napomene ({h.Warnings.Count})" : "Upozorenja i napomene";
@@ -543,7 +548,7 @@ class OverviewPage : Page
         var sections = Intake(h);
         Open("Brzi prijem", G.Checklist, h.DisplayName, "S/N " + Or(h.Get("Serial"), "nepoznat") + "   ·   " + AppPaths.ReportsDir,
             Lvl.Normal, sections, new (string, Action)[] {
-                ("Testovi", () => App.Main.GoTo<TestsPage>()), ("Disk i SMART", () => App.Main.GoTo<DiskPage>()),
+                ("Testovi", () => App.Main.GoTo<TestsPage>()), ("Disk i SMART", () => App.Main.GoTo<DiskPage>()), ("Drajveri", DriverForm.ShowTool),
                 ("Izvještaj", () => App.Main.GoTo<ReportPage>()) });
     }
 
@@ -604,7 +609,7 @@ class OverviewPage : Page
                 break;
             case "gpu":
                 secs = Sec(h, "Grafika");
-                acts = new (string, Action)[] { ("GPU stres test", () => App.Main.GoTo<PerfPage>()), ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")), ("DirectX dijagnostika", () => App.Launch("dxdiag.exe")) };
+                acts = new (string, Action)[] { ("GPU stres test", () => App.Main.GoTo<PerfPage>()), ("Drajveri", DriverForm.ShowTool), ("DirectX dijagnostika", () => App.Launch("dxdiag.exe")) };
                 break;
             case "screen":
                 secs = Sec(h, "Ekran");
@@ -624,7 +629,7 @@ class OverviewPage : Page
                 break;
             case "dev":
                 secs = Sec(h, "Ostali uređaji", "Uređaji s problemima", "Zvuk");
-                acts = new (string, Action)[] { ("Test portova", () => App.Main.OpenTest("ports")), ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")) };
+                acts = new (string, Action)[] { ("Nedostajući drajveri", DriverForm.ShowTool), ("Test portova", () => App.Main.OpenTest("ports")), ("Upravitelj uređaja", () => App.Launch("devmgmt.msc")) };
                 break;
             case "sec":
                 secs = Sec(h, "Sigurnost");

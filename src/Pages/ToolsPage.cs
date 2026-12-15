@@ -99,7 +99,7 @@ class CommandRunnerForm : Form
 
 class ToolsPage : Page
 {
-    readonly FlowLayoutPanel _flow = new() { AutoScroll = true, WrapContents = true, BackColor = Theme.Bg };
+    readonly MasonryPanel _flow = new() { BackColor = Theme.Bg };
 
     readonly List<(Card card, string title, FlowLayoutPanel flow)> _groups = new();
     readonly Label _empty = Ui.Lbl("Nema odgovarajućih alata.", Theme.Base, Theme.Muted);
@@ -122,9 +122,18 @@ class ToolsPage : Page
         bar.Controls.Add(legend);
         Ui.AddTop(this, bar, Theme.S(46));
 
-        Group("Vanjski alati", "Windows i Office • WinUtil • potvrda prije pokretanja", new (string, Action)[]
+        Group("Drajveri", "nedostajući drajveri • USB folder po modelu • Windows Update • alat proizvođača", new (string, Action)[]
         {
-            ("Massgrave (MAS) ↗", () => OnlineTools.Open(OnlineTools.Tool.Mas)),
+            ("Nedostajući drajveri", DriverForm.ShowTool),
+            ("Alat proizvođača ↗", () => DriverTools.VendorTool(App.Main)),
+            ("Izvezi drajvere na USB", ExportDrivers),
+            ("Instaliraj sve s USB-a", InstallDrivers),
+            ("Otvori folder Drajveri", () => { Directory.CreateDirectory(AppPaths.DriversDir); App.OpenFolder(AppPaths.DriversDir); }),
+            ("Skeniraj promjene hardvera", () => RunCmd("Skeniranje hardvera", "pnputil.exe", "/scan-devices", true)),
+        }, "Nedostajući drajveri");
+
+        Group("Vanjski alati", "Chris Titus WinUtil • potvrda prije pokretanja", new (string, Action)[]
+        {
             ("Chris Titus (CTT WinUtil) ↗", () => OnlineTools.Open(OnlineTools.Tool.WinUtil))
         });
 
@@ -187,15 +196,6 @@ class ToolsPage : Page
             ("Datum i vrijeme", () => App.Launch("ms-settings:dateandtime")),
             ("Jezik i tastatura", () => App.Launch("ms-settings:regionlanguage")),
             ("Mrežne konekcije", () => App.Launch("ncpa.cpl")),
-        });
-
-        Group("Drajveri (za bulk)", "izvezi drajvere s jednog laptopa na USB, pa ih instaliraj na ostale istog modela", new (string, Action)[]
-        {
-            ("Izvezi drajvere na USB", ExportDrivers),
-            ("Instaliraj drajvere s USB-a", InstallDrivers),
-            ("Otvori folder Drajveri", () => { Directory.CreateDirectory(AppPaths.DriversDir); App.OpenFolder(AppPaths.DriversDir); }),
-            ("Uređaji s problemom", ShowProblemDevices),
-            ("Skeniraj promjene hardvera", () => RunCmd("Skeniranje hardvera", "pnputil.exe", "/scan-devices", true)),
         });
 
         Group("Priprema za prodaju", "čišćenje i provjere prije predaje kupcu", new (string, Action)[]
@@ -271,13 +271,13 @@ class ToolsPage : Page
 
     static int GroupHeight(int n) => Theme.S(78) + ((n + 1) / 2) * (Theme.S(36) + 2 * Theme.S(3));
 
-    void Group(string title, string sub, (string text, Action act)[] items)
+    void Group(string title, string sub, (string text, Action act)[] items, string primary = null)
     {
         var c = new Card(title, sub) { Width = Theme.S(500) };
         var f = Ui.Flow(true); f.Dock = DockStyle.Fill;
         foreach (var (text, act) in items)
         {
-            var b = new UiButton(text, BtnKind.Secondary, () =>
+            var b = new UiButton(text, text == primary ? BtnKind.Primary : BtnKind.Secondary, () =>
             {
                 try { act(); } catch (Exception ex) { Log.Write("Alat '" + text + "': " + ex); App.Main.Toast("Greška: " + ex.Message); }
             })
@@ -302,14 +302,7 @@ class ToolsPage : Page
         CommandRunnerForm.Run(title, file, args);
     }
 
-    static string ModelFolderName()
-    {
-        var hw = App.Hw;
-        if (hw == null) return "Nepoznat_model";
-        string code = hw.Get("ProductCode");
-        if (code.Length > 4 && HwInfo.ShortMfg(hw.Get("Manufacturer")) == "Lenovo") code = code.Substring(0, 4); // MTM prva 4 znaka = isti model
-        return AppPaths.Safe((hw.DisplayName + (code.Length > 0 ? "_" + code : "")).Replace(' ', '_'), 70);
-    }
+    static string ModelFolderName() => DriverTools.ModelFolderName();
 
     void ExportDrivers()
     {
@@ -341,20 +334,6 @@ class ToolsPage : Page
             dir = fb.SelectedPath;
         }
         RunCmd("Instalacija drajvera", "pnputil.exe", $"/add-driver \"{Path.Combine(dir, "*.inf")}\" /subdirs /install", true);
-    }
-
-    void ShowProblemDevices()
-    {
-        var hw = App.Hw;
-        string txt = hw == null ? "Konfiguracija još nije iščitana." :
-            !hw.DevicesChecked ? "Popis uređaja nije dostupan." :
-            hw.ProblemDevices.Count == 0 ? "Nema prijavljenih problema s uređajima." :
-            "Uređaji s problemom / bez drajvera:\n\n" + string.Join("\n", hw.ProblemDevices.Select(d => "• " + d)) + "\n\nOtvoriti Upravitelj uređaja?";
-        if (hw != null && hw.ProblemDevices.Count > 0)
-        {
-            if (MessageBox.Show(App.Main, txt, "Uređaji", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) App.Launch("devmgmt.msc");
-        }
-        else MessageBox.Show(App.Main, txt, "Uređaji", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     static bool ConfirmDelete(string text) => MessageBox.Show(App.Main, text, "Potvrda brisanja",
@@ -507,5 +486,36 @@ class ToolsPage : Page
             "Prečice: Ctrl+S spremi izvještaj · F5 ponovo iščitaj · Ctrl+1…9 stranice\n\n" +
             "Folder programa: " + AppPaths.ExeDir,
             "O programu", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+}
+
+/// <summary>Kartice u kolonama: svaka ide u trenutno najkraću kolonu – nema praznina kad su kartice različite visine.</summary>
+class MasonryPanel : Panel
+{
+    bool _busy;
+    public MasonryPanel() { AutoScroll = true; DoubleBuffered = true; }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var items = Controls.Cast<Control>().Where(c => c.Visible).ToList();
+            if (items.Count == 0) { AutoScrollMinSize = Size.Empty; return; }
+            int colW = items.Max(c => c.Width + c.Margin.Horizontal);
+            int cols = Math.Max(1, (ClientSize.Width - Padding.Horizontal) / Math.Max(1, colW));
+            var h = new int[cols];
+            var sp = AutoScrollPosition;
+            foreach (var c in items)
+            {
+                int col = Array.IndexOf(h, h.Min());
+                c.Location = new Point(Padding.Left + col * colW + c.Margin.Left + sp.X, Padding.Top + h[col] + c.Margin.Top + sp.Y);
+                h[col] += c.Height + c.Margin.Vertical;
+            }
+            AutoScrollMinSize = new Size(0, h.Max() + Padding.Vertical);
+        }
+        finally { _busy = false; }
     }
 }
