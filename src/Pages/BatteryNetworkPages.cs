@@ -173,7 +173,7 @@ class NetworkPage : Page
 {
     readonly ListView _adapters = new() { View = View.Details, FullRowSelect = true, BorderStyle = BorderStyle.None, Font = Theme.Base, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly ListView _nets = new() { View = View.Details, FullRowSelect = true, BorderStyle = BorderStyle.None, Font = Theme.Base, HeaderStyle = ColumnHeaderStyle.Nonclickable };
-    readonly Label _wifi = Ui.Lbl("", Theme.Bold, Theme.Text, false);
+    readonly WrapLabel _wifi = new("", Theme.Bold, Theme.Text) { MinLines = 2, Padding = new Padding(0, 0, 0, Theme.S(4)) };
     readonly TextBox _out = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = Theme.Mono, BorderStyle = BorderStyle.None, BackColor = Color.White };
     bool _busy;
 
@@ -187,7 +187,6 @@ class NetworkPage : Page
 
         _nets.Columns.Add("Mreža (SSID)", Theme.S(240)); _nets.Columns.Add("Signal", Theme.S(80)); _nets.Columns.Add("Zaštita", Theme.S(100));
         var wf = new Card("WiFi");
-        _wifi.Height = Theme.S(44);
         var wb = Ui.Flow(); wb.Height = Theme.S(44);
         wb.Controls.Add(new UiButton("↻ Skeniraj WiFi", BtnKind.Primary, () => ScanWifi()));
         wb.Controls.Add(new UiButton("WiFi postavke", BtnKind.Secondary, () => App.Launch("ms-settings:network-wifi")));

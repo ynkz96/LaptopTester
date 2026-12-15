@@ -4,9 +4,19 @@ enum Lvl { Normal, Good, Warn, Bad, Muted }
 
 static class Theme
 {
+    /// <summary>Piksela po "dizajn" pikselu: Windows skaliranje (DPI/96) × veličina prikaza iz Postavki.</summary>
     public static float Scale = 1f;
+    /// <summary>Množilac veličine fontova. Windows sam povećava fontove prema DPI-ju, pa je ovo samo
+    /// veličina prikaza iz Postavki (i simulacija skaliranja u testovima – vidi Init).</summary>
+    public static float FontScale = 1f;
     public static int S(int v) => (int)Math.Round(v * Scale);
     public static int S(double v) => (int)Math.Round(v * Scale);
+
+    /// <summary>Font u tačkama; SVI fontovi u programu se prave ovdje da bi pratili skaliranje.</summary>
+    public static Font F(string family, float pt, FontStyle style = FontStyle.Regular) => new(family, Math.Max(1f, pt * FontScale), style);
+    public static Font F(FontFamily family, float pt, FontStyle style = FontStyle.Regular) => new(family, Math.Max(1f, pt * FontScale), style);
+    /// <summary>Visina jednog reda teksta u pikselima (za raspored koji ovisi o fontu, a ne o pretpostavci).</summary>
+    public static int LineHeight(Font f) => TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Height;
 
     public static readonly Color Sidebar = Color.FromArgb(15, 23, 42);
     public static readonly Color SidebarTop = Color.FromArgb(30, 27, 75);
@@ -54,20 +64,48 @@ static class Theme
     public static string IconFontName = "Segoe MDL2 Assets";
     public static bool HasIconFont;
 
+    /// <summary>Najmanji radni prostor (logički pikseli) za koji je raspored napravljen.</summary>
+    public const float DesignW = 1180f, DesignH = 660f;
+    /// <summary>Faktor automatskog smanjenja za male ekrane (1 = bez smanjenja).</summary>
+    public static float AutoFit = 1f;
+
     public static void Init()
     {
-        try { using var g = Graphics.FromHwnd(IntPtr.Zero); Scale = Math.Max(1f, g.DpiX / 96f); } catch { Scale = 1f; }
+        float dpi = 1f;
+        try { using var g = Graphics.FromHwnd(IntPtr.Zero); dpi = Math.Max(1f, g.DpiX / 96f); } catch { }
+        float zoom = Math.Max(0.8f, Math.Min(1.5f, Settings.UiZoom / 100f));
+        // LT_SIM_DPI=120/144/192: simulira Windows skaliranje 125/150/200 % tamo gdje se DPI ne može promijeniti
+        // (Mono pod Linuxom uvijek javlja 96 DPI) – povećavaju se i razmaci i fontovi, kao na Windowsu.
+        float sim = 1f;
+        if (float.TryParse(Environment.GetEnvironmentVariable("LT_SIM_DPI"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sd) && sd >= 72 && sd <= 480)
+            sim = sd / 96f;
+        Scale = dpi * zoom * sim;
+        FontScale = zoom * sim;
+        // Automatsko uklapanje: ako je ekran u "logičkim" pikselima (rezolucija ÷ zoom) manji od onoga za šta je
+        // raspored napravljen (npr. 1366×768 na 125 %, 1920×1080 na 175 %), sve se proporcionalno smanji
+        // (najviše do 80 %) da stane bez odsijecanja. Ne radi kad je veličina prikaza ručno podešena.
+        AutoFit = 1f;
+        if (Settings.UiZoom == 100)
+        {
+            try
+            {
+                var wa = Screen.PrimaryScreen.WorkingArea;
+                float fit = Math.Min(wa.Width / Scale / DesignW, wa.Height / Scale / DesignH);
+                if (fit < 0.99f) { AutoFit = Math.Max(0.8f, fit); Scale *= AutoFit; FontScale *= AutoFit; }
+            }
+            catch { }
+        }
         string ui = "Segoe UI";
-        Base = new Font(ui, 9.75f);
-        Bold = new Font(ui, 9.75f, FontStyle.Bold);
-        Small = new Font(ui, 8.5f);
-        SmallBold = new Font(ui, 8.5f, FontStyle.Bold);
-        H1 = new Font(ui, 17f, FontStyle.Bold);
-        H2 = new Font(ui, 12f, FontStyle.Bold);
-        H3 = new Font(ui, 10.5f, FontStyle.Bold);
-        Big = new Font(ui, 14f, FontStyle.Bold);
-        Huge = new Font(ui, 26f, FontStyle.Bold);
-        Mono = new Font("Consolas", 9.5f);
+        Base = F(ui, 9.75f);
+        Bold = F(ui, 9.75f, FontStyle.Bold);
+        Small = F(ui, 8.5f);
+        SmallBold = F(ui, 8.5f, FontStyle.Bold);
+        H1 = F(ui, 17f, FontStyle.Bold);
+        H2 = F(ui, 12f, FontStyle.Bold);
+        H3 = F(ui, 10.5f, FontStyle.Bold);
+        Big = F(ui, 14f, FontStyle.Bold);
+        Huge = F(ui, 26f, FontStyle.Bold);
+        Mono = F("Consolas", 9.5f);
         try
         {
             using var f = new Font(IconFontName, 10f);
@@ -76,7 +114,12 @@ static class Theme
         catch { HasIconFont = false; }
     }
 
-    public static Font Icon(float size) => HasIconFont ? new Font(IconFontName, size) : new Font("Segoe UI", size * 0.8f, FontStyle.Bold);
+    /// <summary>Font s ikonama; veličina u tačkama kao kod F(). raw = veličina je već skalirana (npr. Font.Size postojeće kontrole).</summary>
+    public static Font Icon(float size, bool raw = false)
+    {
+        float k = raw ? 1f : FontScale;
+        return HasIconFont ? new Font(IconFontName, Math.Max(1f, size * k)) : new Font("Segoe UI", Math.Max(1f, size * 0.8f * k), FontStyle.Bold);
+    }
 
     public static Color Fore(Lvl l) => l switch
     {
@@ -125,6 +168,15 @@ static class Ui
             Text = text, Font = font ?? Theme.Base, ForeColor = color ?? Theme.Text, AutoSize = autoSize,
             BackColor = Color.Transparent, UseMnemonic = false
         };
+    }
+
+    /// <summary>Širina za sadržaj panela sa scrollom, bez okomite trake. Windows traku oduzima od ClientSize,
+    /// Mono ne – bez ovoga bi desna ivica sadržaja otišla ispod trake (i pojavio bi se vodoravni scroll).</summary>
+    public static int ContentWidth(ScrollableControl c)
+    {
+        int w = c.ClientSize.Width, sb = SystemInformation.VerticalScrollBarWidth;
+        if (c.VerticalScroll.Visible && c.Width - w < sb) w -= sb;
+        return Math.Max(0, w);
     }
 
     public static Panel Gap(int h) => new Panel { Height = Theme.S(h), Width = Theme.S(h), BackColor = Color.Transparent };
@@ -334,7 +386,7 @@ class UiButton : Button
         var rect = new Rectangle(Padding.Left, 0, Width - Padding.Horizontal, Height);
         if (Glyph.Length > 0 && Theme.HasIconFont)
         {
-            using var icf = Theme.Icon(Font.Size * 1.05f);
+            using var icf = Theme.Icon(Font.Size * 1.05f, true);
             var tw = TextRenderer.MeasureText(Text, Font).Width;
             int total = Theme.S(22) + tw;
             int x0 = TextAlign == ContentAlignment.MiddleLeft ? Padding.Left : Math.Max(Padding.Left, (Width - total) / 2);
@@ -376,11 +428,14 @@ class Card : Panel
             TitleLabel = Ui.Lbl(title, Theme.H3);
             TitleLabel.Location = new Point(x, Theme.S(2));
             head.Controls.Add(TitleLabel);
+            int titleBottom = Theme.S(2) + Theme.LineHeight(Theme.H3);
+            head.Height = Math.Max(head.Height, titleBottom + Theme.S(10));
             if (subtitle != null)
             {
                 var sub = Ui.Lbl(subtitle, Theme.Small, Theme.Muted);
-                sub.Location = new Point(x, Theme.S(24));
+                sub.Location = new Point(x, Math.Max(Theme.S(24), titleBottom + Theme.S(2)));
                 head.Controls.Add(sub);
+                head.Height = Math.Max(head.Height, sub.Top + Theme.LineHeight(Theme.Small) + Theme.S(9));
             }
             Ui.AddTop(this, head);
         }
@@ -485,7 +540,7 @@ class ScoreRing : Control
         if (_v >= 0)
             using (var p = new Pen(RingColor, th) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawArc(p, r, -90, Math.Max(1, 360f * _v / 100f));
-        var big = new Font(Theme.Big.FontFamily, 20f, FontStyle.Bold);
+        var big = Theme.F(Theme.Big.FontFamily, 20f, FontStyle.Bold);
         TextRenderer.DrawText(g, _v >= 0 ? _v.ToString() : "…", big, new Rectangle(0, (int)(Height * 0.20), Width, (int)(Height * 0.42)), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         TextRenderer.DrawText(g, _label.Length > 0 ? _label : _caption, Theme.SmallBold, new Rectangle(0, (int)(Height * 0.60), Width, (int)(Height * 0.2)), Color.FromArgb(225, 255, 255, 255), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         big.Dispose();
@@ -748,22 +803,26 @@ class MiniChart : Control
         var g = e.Graphics;
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        int left = Theme.S(34), top = Theme.S(22), right = Theme.S(8), bottom = Theme.S(8);
+        int lh = Theme.LineHeight(Font);
+        int left = Math.Max(Theme.S(34), TextRenderer.MeasureText(Max.ToString("0"), Font).Width + Theme.S(6));
+        int top = Math.Max(Theme.S(22), lh + Theme.S(8)), right = Theme.S(8), bottom = Math.Max(Theme.S(8), lh / 2 + Theme.S(2));
         var area = new Rectangle(left, top, Width - left - right, Height - top - bottom);
         if (area.Width < 10 || area.Height < 10) return;
+        // broj linija prema visini – na niskom grafikonu brojevi se ne preklapaju
+        int steps = area.Height / 4 >= lh + Theme.S(2) ? 4 : area.Height / 2 >= lh + Theme.S(2) ? 2 : 1;
         using (var gp = new Pen(Theme.Border))
         {
-            for (int i = 0; i <= 4; i++)
+            for (int i = 0; i <= steps; i++)
             {
-                int y = area.Bottom - area.Height * i / 4;
+                int y = area.Bottom - area.Height * i / steps;
                 g.DrawLine(gp, area.Left, y, area.Right, y);
-                TextRenderer.DrawText(g, (Max * i / 4).ToString("0"), Font, new Rectangle(0, y - Theme.S(8), left - Theme.S(4), Theme.S(16)), Theme.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, (Max * i / steps).ToString("0"), Font, new Rectangle(0, y - lh / 2 - 1, left - Theme.S(4), lh + 2), Theme.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
         }
         int lx = left;
         foreach (var s in SeriesList)
         {
-            using (var b = new SolidBrush(s.Color)) g.FillRectangle(b, lx, Theme.S(6), Theme.S(12), Theme.S(4));
+            using (var b = new SolidBrush(s.Color)) g.FillRectangle(b, lx, lh / 2 - Theme.S(2), Theme.S(12), Theme.S(4));
             string label = s.Name + (s.Data.Count > 0 ? ": " + s.Data[s.Data.Count - 1].ToString("0") : "");
             TextRenderer.DrawText(g, label, Font, new Point(lx + Theme.S(16), 0), Theme.Text);
             lx += Theme.S(24) + TextRenderer.MeasureText(label, Font).Width + Theme.S(10);
@@ -818,5 +877,59 @@ class ToastPanel : Control
         using (var b = new SolidBrush(c)) g.FillEllipse(b, dot);
         TextRenderer.DrawText(g, _lvl == Lvl.Bad ? "!" : _lvl == Lvl.Warn ? "!" : "✓", Theme.SmallBold, dot, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         TextRenderer.DrawText(g, Text, Theme.Base, new Rectangle(Theme.S(44), Theme.S(12), Width - Theme.S(58), Height - Theme.S(22)), Color.White, TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>Labela koja sama podesi visinu prema tekstu i širini (prelama riječi). Za Dock=Top:
+/// na uskom prozoru ili većem zoomu tekst ide u više redova umjesto da se odsiječe.</summary>
+class WrapLabel : Label
+{
+    public int MinLines = 1;
+    bool _fitting;
+
+    public WrapLabel(string text = "", Font font = null, Color? color = null)
+    {
+        AutoSize = false; UseMnemonic = false; BackColor = Color.Transparent;
+        Font = font ?? Theme.Base; ForeColor = color ?? Theme.Text; Text = text;
+    }
+
+    public int HeightFor(int width)
+    {
+        int w = Math.Max(1, width - Padding.Horizontal);
+        var t = string.IsNullOrEmpty(Text) ? "Ag" : Text;
+        int h = TextRenderer.MeasureText(t, Font, new Size(w, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
+        return Math.Max(h, Theme.LineHeight(Font) * MinLines) + Padding.Vertical + Theme.S(3);
+    }
+
+    void Fit()
+    {
+        if (_fitting || Width <= 0) return;
+        _fitting = true;
+        try { int h = HeightFor(Width); if (Height != h) Height = h; }
+        catch { }
+        finally { _fitting = false; }
+    }
+
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Fit(); }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Fit(); }
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Fit(); }
+    protected override void OnPaddingChanged(EventArgs e) { base.OnPaddingChanged(e); Fit(); }
+}
+
+/// <summary>Panel sa scrollom čiji raspored radi Arrange (npr. Pregled). Kontrole se pozicioniraju ručno
+/// (uzeti u obzir AutoScrollPosition), a AutoScrollMinSize se postavlja kad sadržaj ne stane.</summary>
+class ScrollHost : Panel
+{
+    public Action<ScrollHost> Arrange;
+    bool _busy;
+    public ScrollHost() { AutoScroll = true; DoubleBuffered = true; }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (_busy || Arrange == null) return;
+        _busy = true;
+        try { Arrange(this); }
+        catch (Exception ex) { Log.Write("Raspored: " + ex.Message); }
+        finally { _busy = false; }
     }
 }

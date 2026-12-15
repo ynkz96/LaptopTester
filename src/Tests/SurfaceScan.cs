@@ -74,8 +74,8 @@ class SurfaceScanForm : Form
         f1.Controls.Add(Ui.Lbl("Disk:", Theme.Base, Theme.Muted)); f1.Controls.Add(_disk);
         f1.Controls.Add(Ui.Lbl("   Način:", Theme.Base, Theme.Muted)); f1.Controls.Add(_mode);
         foreach (Control c in f1.Controls) c.Margin = new Padding(0, Theme.S(c is Label ? 8 : 4), Theme.S(6), 0);
-        var info = Ui.Lbl("Program samo ČITA disk – ništa se ne upisuje ni briše. Svaka kockica je dio diska; boja pokazuje koliko je trebalo da se taj dio pročita.", Theme.Small, Theme.Muted, false);
-        info.Dock = DockStyle.Top; info.Height = Theme.S(22);
+        var info = new WrapLabel("Program samo ČITA disk – ništa se ne upisuje ni briše. Svaka kockica je dio diska; boja pokazuje koliko je trebalo da se taj dio pročita.", Theme.Small, Theme.Muted);
+        info.Dock = DockStyle.Top;
         top.Controls.Add(info); top.Controls.Add(f1);
 
         // Desno: legenda, brojači, zaključak

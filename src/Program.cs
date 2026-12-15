@@ -2,7 +2,7 @@ namespace LaptopTester;
 
 static class Program
 {
-    public const string Version = "1.3.0";
+    public const string Version = "1.3.1";
 
     [STAThread]
     static void Main()
@@ -21,7 +21,12 @@ static class Program
         App.SetKeepAwake(Settings.KeepAwake);
         Application.Run(new MainForm());
         App.SetKeepAwake(false);
+        if (RestartRequested)
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false, WorkingDirectory = AppPaths.ExeDir }); } catch (Exception ex) { Log.Write("Ponovno pokretanje: " + ex.Message); }
     }
+
+    /// <summary>Postavlja se kad korisnik promijeni veličinu prikaza i odabere ponovno pokretanje.</summary>
+    public static bool RestartRequested;
 
     static int _errCount;
     public static void ShowError(Exception ex)
@@ -101,6 +106,9 @@ static class Settings
     public static bool KeyboardIso = true;
     public static bool KeyboardNumpad = false;
     public static bool OpenAfterSave = false;
+    /// <summary>Veličina prikaza u % (80–150) povrh Windows skaliranja. 100 = automatski: kao Windows, a na premalom ekranu
+    /// se sve proporcionalno smanji da stane (Theme.AutoFit). Primjenjuje se nakon ponovnog pokretanja.</summary>
+    public static int UiZoom = 100;
     public static List<string> ManualChecks = new()
     {
         "Kućište i kozmetika", "Šarke ekrana", "Pozadinsko osvjetljenje tastature", "LED indikatori",
@@ -183,6 +191,7 @@ static class Settings
                     case "FormatCsv": FmtCsv = v == "1"; break;
                     case "SprijeciSpavanje": KeepAwake = v == "1"; break;
                     case "OtvoriNakonSpremanja": OpenAfterSave = v == "1"; break;
+                    case "VelicinaPrikaza": if (int.TryParse(v.TrimEnd('%'), out var z)) UiZoom = Math.Max(80, Math.Min(150, z)); break;
                     default: ApplyLayout(k, v); break;
                 }
             }
@@ -206,6 +215,7 @@ static class Settings
             sb.AppendLine("FormatCsv=" + (FmtCsv ? 1 : 0));
             sb.AppendLine("SprijeciSpavanje=" + (KeepAwake ? 1 : 0));
             sb.AppendLine("OtvoriNakonSpremanja=" + (OpenAfterSave ? 1 : 0));
+            sb.AppendLine("VelicinaPrikaza=" + UiZoom);
             sb.AppendLine(_profilePath == null ? Layout() : _defaults);
             if (_profilePath != null)
             {

@@ -12,8 +12,8 @@ class ReportPage : Page
                       _fJson = new() { Text = "JSON", AutoSize = true }, _fCsv = new() { Text = "inventar.csv", AutoSize = true },
                       _open = new() { Text = "otvori nakon spremanja", AutoSize = true };
     readonly TextBox _preview = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = Theme.Mono, BackColor = Color.White, BorderStyle = BorderStyle.None };
-    readonly Label _last = Ui.Lbl("", Theme.Small, Theme.Muted, false);
-    readonly Label _testsSum = Ui.Lbl("", Theme.Base, Theme.Text, false);
+    readonly WrapLabel _last = new("", Theme.Small, Theme.Muted) { MinLines = 2, Padding = new Padding(0, Theme.S(6), 0, Theme.S(6)) };
+    readonly WrapLabel _testsSum = new("", Theme.Base, Theme.Text) { Padding = new Padding(0, Theme.S(8), 0, Theme.S(10)) };
     bool _loading;
     readonly WinTimer _debounce = new() { Interval = 700 };
 
@@ -42,7 +42,7 @@ class ReportPage : Page
         Row("Kozmetika:", _cosmetic);
         Row("Napomena:", _notes, Theme.S(80));
 
-        var fmt = Ui.Flow(true); fmt.Dock = DockStyle.Top; fmt.Height = Theme.S(60); fmt.Padding = new Padding(0, Theme.S(6), 0, 0);
+        var fmt = Ui.Flow(true); fmt.Dock = DockStyle.Top; fmt.AutoSize = true; fmt.Padding = new Padding(0, Theme.S(6), 0, Theme.S(4));
         var fl = Ui.Lbl("Formati:", Theme.Base, Theme.Muted); fl.Margin = new Padding(0, Theme.S(4), Theme.S(6), 0);
         fmt.Controls.AddRange(new Control[] { fl, _fTxt, _fHtml, _fJson, _fCsv, _open });
 
@@ -59,8 +59,6 @@ class ReportPage : Page
             int w = btns.ClientSize.Width;
             foreach (Control b in btns.Controls) b.Width = Math.Max(1, (b == save ? w : w / 2) - b.Margin.Horizontal);
         };
-        _last.Dock = DockStyle.Top; _last.Height = Theme.S(54);
-        _testsSum.Dock = DockStyle.Top; _testsSum.Height = Theme.S(44);
 
         // Redoslijed dodavanja: Top kontrole idu odozgo prema dolje
         var scroll = new Panel { AutoScroll = true, BackColor = Color.White };

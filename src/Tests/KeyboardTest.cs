@@ -129,8 +129,8 @@ class KeyboardView : Control
         float u = Math.Min((Width - 2 * pad) / KeyLayout.UnitsW, (Height - 2 * pad) / KeyLayout.UnitsH);
         float ox = (Width - u * KeyLayout.UnitsW) / 2, oy = (Height - u * KeyLayout.UnitsH) / 2;
         float gap = Math.Max(2, u * 0.08f);
-        using var fNormal = new Font("Segoe UI", Math.Max(6f, u * 0.26f * 72 / (Theme.Scale * 96)), FontStyle.Bold);
-        using var fSmall = new Font("Segoe UI", Math.Max(5.5f, u * 0.19f * 72 / (Theme.Scale * 96)), FontStyle.Bold);
+        using var fNormal = Theme.F("Segoe UI", Math.Max(6f, u * 0.26f * 72 / (Theme.Scale * 96)), FontStyle.Bold);
+        using var fSmall = Theme.F("Segoe UI", Math.Max(5.5f, u * 0.19f * 72 / (Theme.Scale * 96)), FontStyle.Bold);
         var now = DateTime.Now;
         foreach (var k in Keys)
         {

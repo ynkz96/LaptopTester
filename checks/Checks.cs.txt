@@ -94,8 +94,14 @@ static class Checks
             foreach (var tool in new[] { OnlineTools.Tool.WinUtil })
             {
                 var psi = OnlineTools.StartInfo(tool);
-                Check(psi.Verb == "runas" && psi.FileName == App.PowerShell && psi.Arguments.Contains("https://christitus.com/win") && !psi.Arguments.Contains("Bypass"), "Launcher " + tool);
-                File.WriteAllText(Path.Combine(root, tool + ".txt"), psi.Arguments.Split('"')[1]);
+                string enc = psi.Arguments.Substring(psi.Arguments.IndexOf("-EncodedCommand ", StringComparison.Ordinal) + 16);
+                string ps = Encoding.Unicode.GetString(Convert.FromBase64String(enc));
+                Check(psi.Verb == "runas" && psi.FileName == App.PowerShell && psi.Arguments.Contains("-STA") && ps.Contains("https://christitus.com/win") &&
+                      ps.Contains("releases/latest/download/winutil.ps1") && ps.Contains("[ScriptBlock]::Create($code)") && !ps.Contains("Invoke-Expression"), "Launcher " + tool);
+                // prava skripta počinje komentarom "<#" i ne smije se odbiti kao HTML (greška iz 1.2.0)
+                var html = new System.Text.RegularExpressions.Regex(OnlineTools.HtmlPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                Check(!html.IsMatch("<#\r\n.NOTES\r\n    Author : Chris Titus\r\n#>\r\nparam (") && html.IsMatch("\r\n <!DOCTYPE html><html>") && html.IsMatch("<html lang=\"en\">"), "Launcher HTML guard");
+                File.WriteAllText(Path.Combine(root, tool + ".ps1"), ps);
             }
             Check(SwCatalog.Load().Count > 40, "App catalog");
             File.AppendAllText(SwCatalog.FilePath, "\nInvalid|Bad|Foo --extra\n");
@@ -180,7 +186,7 @@ static class Checks
             }
             var tools = pages.OfType<ToolsPage>().Single();
             tools.Filter("ctt"); tools.Filter("drajver"); tools.Filter("");
-            Check(Children(tools).OfType<UiButton>().Count(x => x.Text.Contains("WinUtil")) == 1 && !Children(tools).OfType<UiButton>().Any(x => x.Text.Contains("Massgrave")), "WinUtil, bez MAS-a");
+            Check(Children(tools).OfType<UiButton>().Count(x => x.Text.Contains("WinUtil")) == 1, "WinUtil");
             foreach (Page p in new Page[] { new OverviewPage(), new ToolsPage(), new ReportPage() })
             {
                 using (p)

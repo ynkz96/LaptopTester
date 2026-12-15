@@ -25,6 +25,14 @@ class ListToolForm : Form
         _filter = Ui.Text("filter…"); _filter.Dock = DockStyle.Right; _filter.Width = Theme.S(220);
         _filter.TextChanged += (s, e) => ApplyFilter();
         head.Controls.Add(l); head.Controls.Add(_filter);
+        head.Resize += (s, e) =>
+        {
+            int tw = Math.Max(Theme.S(100), head.ClientSize.Width - head.Padding.Horizontal - _filter.Width - Theme.S(8));
+            int need = TextRenderer.MeasureText(info ?? "", l.Font, new Size(tw, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height
+                       + head.Padding.Vertical + Theme.S(4);
+            need = Math.Max(Theme.S(56), need);
+            if (head.Height != need) head.Height = need;
+        };
 
         _bar = Ui.Flow(false); _bar.Height = Theme.S(52); _bar.Padding = new Padding(Theme.S(8));
         _status = Ui.Lbl("", Theme.Small, Theme.Muted); _status.Margin = new Padding(Theme.S(8), Theme.S(12), 0, 0);

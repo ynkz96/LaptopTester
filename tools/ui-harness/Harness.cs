@@ -77,7 +77,11 @@ static class H
             return;
         }
         var form = (Form)Activator.CreateInstance(T("MainForm"), true);
-        form.StartPosition = FormStartPosition.Manual; form.Location = new Point(0, 0); form.Size = new Size(1320, 840);
+        form.StartPosition = FormStartPosition.Manual; form.Location = new Point(0, 0);
+        // H_W/H_H = veličina prozora (podrazumijevano 1320x840); uz Xvfb -dpi 120/144/192 simulira Windows skaliranje 125/150/200 %
+        int ww = int.TryParse(Environment.GetEnvironmentVariable("H_W"), out var w0) ? w0 : 1320, wh = int.TryParse(Environment.GetEnvironmentVariable("H_H"), out var h0) ? h0 : 840;
+        form.WindowState = FormWindowState.Normal; form.MinimumSize = Size.Empty; form.Size = new Size(ww, wh);
+        Console.WriteLine("SCALE " + SF(T("Theme"), "Scale") + "  FONT " + ((Font)SF(T("Theme"), "Base")).Height + "px  WINDOW " + form.Size);
         var pages = (IList)F(form, "_pages");
         int step = 0;
         var timer = new Timer { Interval = 1500 };
@@ -91,8 +95,11 @@ static class H
                     Inject(form, pages);
                 }
                 int pi = step - 1;
-                if (pi >= 0 && pi < pages.Count) Snap(form, outDir, $"page{pi + 1}");
+                // H_PAGES=1,8 → slika samo te stranice; H_NOFORMS=1 → preskoči test prozore
+                var only = (Environment.GetEnvironmentVariable("H_PAGES") ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                if (pi >= 0 && pi < pages.Count && (only.Length == 0 || only.Contains((pi + 1).ToString()))) Snap(form, outDir, $"page{pi + 1}");
                 step++;
+                if (step - 1 == pages.Count && Environment.GetEnvironmentVariable("H_NOFORMS") == "1") step += Keys.Length + 1;
                 if (step - 1 < pages.Count) { var tup = pages[step - 1]; var page = tup.GetType().GetField("Item2").GetValue(tup); Call(form, "Navigate", page); }
                 else if (step - 1 - pages.Count < Keys.Length + 1)
                 {
@@ -224,6 +231,26 @@ static class H
             Console.WriteLine("CPU: " + Call(T("LabelBuilder"), "CpuShort", "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz") + " | " + Call(T("LabelBuilder"), "CpuShort", "AMD Ryzen 5 PRO 4650U with Radeon Graphics"));
             return;
         }
+        if (args.Length > 1 && args[1] == "settings")
+        {
+            // dijalog Postavke (veličina prikaza itd.)
+            int sp = 0;
+            var ts = new Timer { Interval = 1500 };
+            ts.Tick += (s, e) =>
+            {
+                try
+                {
+                    if (sp == 0) { if ((bool)F(form, "_collecting")) return; Inject(form, pages); sp = 1; form.BeginInvoke((Action)(() => T("ToolsPage").GetMethod("ShowSettings", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null))); return; }
+                    var open = Application.OpenForms.Cast<Form>().FirstOrDefault(f => f != form && f.Visible);
+                    if (open != null) { Snap(open, outDir, "settings"); open.Close(); }
+                    ts.Stop(); Application.Exit();
+                }
+                catch (Exception ex) { Console.WriteLine("H: " + ex); ts.Stop(); Application.Exit(); }
+            };
+            form.Shown += (s, e) => ts.Start();
+            Application.Run(form);
+            return;
+        }
         if (args.Length > 1 && args[1] == "details")
         {
             string[] keys = (Environment.GetEnvironmentVariable("H_KEYS") ?? "disk,cpu,bat,wifi,gpu").Split(',');
@@ -328,8 +355,11 @@ static class H
     static void Snap(Form f, string dir, string name)
     {
         Application.DoEvents();
-        using var bmp = new Bitmap(f.Width, f.Height);
-        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(f.Location, Point.Empty, f.Size);
+        // Windows drži centrirani prozor unutar ekrana, Mono ne – slika se samo vidljivi dio
+        var r = Rectangle.Intersect(f.Bounds, Screen.PrimaryScreen.Bounds);
+        if (r.Width < 1 || r.Height < 1) { Console.WriteLine("snap " + name + " (van ekrana)"); return; }
+        using var bmp = new Bitmap(r.Width, r.Height);
+        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
         bmp.Save(System.IO.Path.Combine(dir, name + ".png"));
         Console.WriteLine("snap " + name);
     }

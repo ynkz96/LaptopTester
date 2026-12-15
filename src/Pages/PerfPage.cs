@@ -236,6 +236,31 @@ class VerdictBanner : Control
         Height = Theme.S(96);
     }
 
+    const TextFormatFlags SubFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+    string Icon => Sev switch { FSev.Bad => "✖", FSev.Warn => "!", FSev.Ok or FSev.Info => "✔", _ => "" };
+    int TextX => Theme.S(20) + (Icon.Length > 0 ? Theme.S(54) : 0);
+    int TitleH() { using var tf = Theme.F("Segoe UI", 15f, FontStyle.Bold); return Theme.LineHeight(tf); }
+    int SubTop => Theme.S(12) + TitleH() + Theme.S(4);
+    int SubHeight()
+    {
+        int w = Math.Max(Theme.S(80), Width - TextX - Theme.S(16));
+        int h = TextRenderer.MeasureText(string.IsNullOrEmpty(Sub) ? "Ag" : Sub, Theme.Base, new Size(w, int.MaxValue), SubFlags).Height;
+        return Math.Min(h, Theme.LineHeight(Theme.Base) * 4);   // najviše 4 reda
+    }
+
+    /// <summary>Visina prema tekstu: naslov + zaključak (do 4 reda) + red oznaka oblasti.</summary>
+    public void FitHeight()
+    {
+        if (Width <= 0) return;
+        int h = SubTop + SubHeight() + Theme.S(8) + (Areas.Count > 0 ? Theme.S(21) + Theme.S(12) : Theme.S(8));
+        h = Math.Max(Theme.S(96), h);
+        if (Height != h) Height = h;
+        Invalidate();
+    }
+
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); if (!_inFit) { _inFit = true; try { FitHeight(); } finally { _inFit = false; } } }
+    bool _inFit;
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -261,19 +286,20 @@ class VerdictBanner : Control
             }
             g.ResetClip();
         }
-        string icon = Sev switch { FSev.Bad => "✖", FSev.Warn => "!", FSev.Ok or FSev.Info => "✔", _ => "" };
+        string icon = Icon;
         int x = Theme.S(20);
         if (icon.Length > 0)
         {
             var ic = new Rectangle(x, Theme.S(18), Theme.S(40), Theme.S(40));
             using (var w = new SolidBrush(Color.FromArgb(60, 255, 255, 255))) g.FillEllipse(w, ic);
-            using (var f = new Font("Segoe UI", 15f, FontStyle.Bold)) TextRenderer.DrawText(g, icon, f, ic, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            using (var f = Theme.F("Segoe UI", 15f, FontStyle.Bold)) TextRenderer.DrawText(g, icon, f, ic, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             x += Theme.S(54);
         }
-        using (var tf = new Font("Segoe UI", 15f, FontStyle.Bold))
+        using (var tf = Theme.F("Segoe UI", 15f, FontStyle.Bold))
             TextRenderer.DrawText(g, StatTile.Fit(Title, tf, Width - x - Theme.S(16)), tf, new Point(x, Theme.S(12)), Color.White, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, StatTile.Fit(Sub, Theme.Base, Width - x - Theme.S(16)), Theme.Base, new Point(x, Theme.S(42)), Color.FromArgb(235, 255, 255, 255), TextFormatFlags.NoPadding);
-        int cx = x, cy = Theme.S(66);
+        int subH = SubHeight();
+        TextRenderer.DrawText(g, Sub ?? "", Theme.Base, new Rectangle(x, SubTop, Math.Max(Theme.S(80), Width - x - Theme.S(16)), subH), Color.FromArgb(235, 255, 255, 255), SubFlags);
+        int cx = x, cy = SubTop + subH + Theme.S(8);
         foreach (var (area, sev) in Areas)
         {
             string t = (sev == FSev.Bad ? "✖ " : sev == FSev.Warn ? "! " : sev == FSev.Ok ? "✔ " : "") + area;
@@ -294,7 +320,7 @@ class PerfPage : Page
     readonly CheckBox _cCpu = Chk("Procesor – benchmark"), _cStress = Chk("Procesor – stres"), _cRam = Chk("RAM memorija"),
                       _cGpu = Chk("Grafika (GPU)"), _cCombo = Chk("CPU + GPU zajedno");
     readonly ComboBox _stressDur = new() { DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.Base };
-    readonly Label _est = Ui.Lbl("", Theme.Small, Theme.Muted, false);
+    readonly WrapLabel _est = new("", Theme.Small, Theme.Muted);
     readonly UiButton _start;
     readonly PhaseList _phases = new();
     readonly Label _vLoad = Ui.Lbl("–", Theme.Big), _vGhz = Ui.Lbl("–", Theme.Big), _vTemp = Ui.Lbl("–", Theme.Big), _vPerf = Ui.Lbl("–", Theme.Big), _vTime = Ui.Lbl("", Theme.Small, Theme.Muted);
@@ -348,7 +374,6 @@ class PerfPage : Page
         _start = new UiButton("Pokreni kompletnu analizu", BtnKind.Primary, Toggle) { Glyph = G.Play, AutoSize = false, Dock = DockStyle.Fill };
         var startHost = new Panel { BackColor = Color.White, Padding = new Padding(0, Theme.S(4), 0, Theme.S(4)) };
         startHost.Controls.Add(_start);
-        _est.Height = Theme.S(20);
         var phTitle = Ui.Lbl("TOK TESTA", Theme.SmallBold, Theme.Muted, false); phTitle.Height = Theme.S(24); phTitle.TextAlign = ContentAlignment.BottomLeft;
 
         Ui.AddFill(left, _phases);
@@ -435,7 +460,7 @@ class PerfPage : Page
         _banner.Sev = null; _banner.Areas.Clear();
         _banner.Title = "Kompletna analiza performansi";
         _banner.Sub = "Izaberite profil i kliknite \"Pokreni\". Sve se radi automatski – rezultat je objašnjen jednostavnim riječima.";
-        _banner.Invalidate();
+        _banner.FitHeight();
         _fv.SetFindings(new[]
         {
             new Finding(FSev.Info, "Napajanje", "1. Sistem i napajanje", "Provjerava da li je punjač priključen, plan i režim napajanja, ograničenja procesora (maks. stanje procesora), uštedu baterije i da li Windows koristi sve jezgre."),
@@ -476,7 +501,7 @@ class PerfPage : Page
         _banner.Sev = null; _banner.Areas.Clear();
         _banner.Title = "Test je u toku…";
         _banner.Sub = "Ne radite ništa drugo na laptopu dok test traje. Nalazi se pojavljuju na kraju.";
-        _banner.Invalidate();
+        _banner.FitHeight();
         _fv.SetFindings(new[] { new Finding(FSev.Info, "", "Test radi", "Pratite tok testa lijevo i vrijednosti uživo iznad. Ventilator će se ubrzati – to je normalno. Za test grafike otvoriće se prozor preglednika; ne zatvarajte ga, zatvoriće se sam.") });
         ShowTab(true);
         _save.Enabled = _copy.Enabled = false;
@@ -531,7 +556,7 @@ class PerfPage : Page
         _banner.Sub = PerfAnalyzer.Summary(r);
         _banner.Areas = new[] { "Napajanje", "Procesor", "Hlađenje", "RAM", "Grafika" }
             .Where(a => r.Findings.Any(f => f.Area == a)).Select(a => (a, r.AreaSev(a))).ToList();
-        _banner.Invalidate();
+        _banner.FitHeight();
         _fv.SetFindings(r.Findings.OrderBy(f => Finding.Order(f.Sev)));
         _kv.SetSections(PerfAnalyzer.Sections(r));
         _copy.Enabled = true;

@@ -148,8 +148,7 @@ class PortsTestForm : TestFormBase
     void EditList()
     {
         using var f = new Form { Text = "Lista portova", Size = new Size(Theme.S(520), Theme.S(460)), StartPosition = FormStartPosition.CenterParent, Font = Theme.Base, MinimizeBox = false, MaximizeBox = false, ShowIcon = false };
-        var help = Ui.Lbl("Jedan port po liniji u formatu  Naziv:TIP\nTIP = USB, USBC, HDMI, LAN, SD, AUDIO, PWR, OTHER", Theme.Small, Theme.Muted, false);
-        help.Height = Theme.S(40);
+        var help = new WrapLabel("Jedan port po liniji u formatu  Naziv:TIP\nTIP = USB, USBC, HDMI, LAN, SD, AUDIO, PWR, OTHER", Theme.Small, Theme.Muted) { Padding = new Padding(0, 0, 0, Theme.S(4)) };
         var tb = Ui.Text(multi: true);
         tb.Font = Theme.Mono;
         tb.Text = string.Join(Environment.NewLine, Settings.Ports);

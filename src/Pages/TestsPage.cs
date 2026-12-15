@@ -168,7 +168,10 @@ class TestsPage : Page
             if (MessageBox.Show("Obrisati sve rezultate testova za ovaj uređaj?", "Reset", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) App.Results.Reset();
         }) { MinimumSize = new Size(Theme.S(130), Theme.S(40)) });
         top.Controls.Add(_summary); top.Controls.Add(_progress); top.Controls.Add(btns);
-        top.Resize += (s, e) => btns.Location = new Point(top.Width - btns.Width, 0);
+        _top = top; _btns = btns;
+        top.Resize += (s, e) => LayoutTop();
+        _summary.TextChanged += (s, e) => LayoutTop();
+        _grid.Resize += (s, e) => FitCards();
 
         foreach (var d in TestResults.Defs)
         {
@@ -190,6 +193,43 @@ class TestsPage : Page
         Ui.AddRight(this, Ui.Gap(10));
         App.Results.Changed += Refresh2;
         Refresh2();
+    }
+
+    Panel _top;
+    FlowLayoutPanel _btns;
+    bool _layingTop;
+
+    /// <summary>Sažetak lijevo, dugmad desno; kad nema mjesta (uzak prozor / veliki zoom) sažetak ide ispod dugmadi.</summary>
+    void LayoutTop()
+    {
+        if (_top == null || _layingTop) return;
+        _layingTop = true;
+        try
+        {
+            _btns.Location = new Point(Math.Max(0, _top.Width - _btns.Width), 0);
+            bool below = _summary.PreferredWidth + Theme.S(16) > _btns.Left;
+            int y = below ? _btns.Bottom + Theme.S(8) : Theme.S(4);
+            _summary.Location = new Point(0, y);
+            _progress.Location = new Point(0, _summary.Bottom + Theme.S(6));
+            _progress.Width = Math.Min(Theme.S(360), Math.Max(Theme.S(120), (below ? _top.Width : _btns.Left - Theme.S(16))));
+            int h = Math.Max(Theme.S(52), _progress.Bottom + Theme.S(8));
+            if (_top.Height != h) _top.Height = h;
+        }
+        finally { _layingTop = false; }
+    }
+
+    /// <summary>Kartice testova se rastegnu na širinu kolone – bez praznog ruba desno i bez vodoravnog scrolla.</summary>
+    void FitCards()
+    {
+        if (_cards.Count == 0) return;
+        int gap = _cards[0].Margin.Horizontal;
+        int avail = Ui.ContentWidth(_grid) - _grid.Padding.Horizontal - 2;
+        if (avail <= 0) return;
+        int cols = Math.Max(1, avail / (Theme.S(262) + gap));
+        int w = Math.Max(Theme.S(200), avail / cols - gap);
+        _grid.SuspendLayout();
+        foreach (var c in _cards) if (c.Width != w) c.Width = w;
+        _grid.ResumeLayout();
     }
 
     public void ApplyProfile()

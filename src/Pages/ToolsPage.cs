@@ -101,7 +101,7 @@ class ToolsPage : Page
 {
     readonly MasonryPanel _flow = new() { BackColor = Theme.Bg };
 
-    readonly List<(Card card, string title, FlowLayoutPanel flow)> _groups = new();
+    readonly List<(ToolCard card, string title, ButtonGrid flow)> _groups = new();
     readonly Label _empty = Ui.Lbl("Nema odgovarajućih alata.", Theme.Base, Theme.Muted);
 
     public ToolsPage()
@@ -239,8 +239,8 @@ class ToolsPage : Page
             ("Postavke programa", ShowSettings),
             ("O programu", About),
         });
-        _empty.Visible = false;
         _flow.Controls.Add(_empty);
+        _flow.SetShown(_empty, false);
     }
 
     internal void Filter(string query)
@@ -257,39 +257,35 @@ class ToolsPage : Page
                 foreach (Control b in flow.Controls)
                 {
                     bool show = Match(title) || Match(b.Text);
-                    b.Visible = show;
+                    flow.SetShown(b, show);
                     if (show) count++;
                 }
-                card.Height = GroupHeight(count);
-                card.Visible = count > 0;
+                _flow.SetShown(card, count > 0);
                 total += count;
             }
-            _empty.Visible = total == 0;
+            _flow.SetShown(_empty, total == 0);
         }
         finally { _flow.ResumeLayout(true); }
     }
 
-    static int GroupHeight(int n) => Theme.S(78) + ((n + 1) / 2) * (Theme.S(36) + 2 * Theme.S(3));
-
     void Group(string title, string sub, (string text, Action act)[] items, string primary = null)
     {
-        var c = new Card(title, sub) { Width = Theme.S(500) };
-        var f = Ui.Flow(true); f.Dock = DockStyle.Fill;
+        var c = new ToolCard(title, sub);
         foreach (var (text, act) in items)
         {
             var b = new UiButton(text, text == primary ? BtnKind.Primary : BtnKind.Secondary, () =>
             {
                 try { act(); } catch (Exception ex) { Log.Write("Alat '" + text + "': " + ex); App.Main.Toast("Greška: " + ex.Message); }
             })
-            { AutoSize = false, Size = new Size(Theme.S(226), Theme.S(36)), TextAlign = ContentAlignment.MiddleLeft };
-            f.Controls.Add(b);
+            { AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, Margin = Padding.Empty, MinimumSize = Size.Empty }; // visinu određuje ButtonGrid.RowHeight
+            _tip.SetToolTip(b, text);
+            c.Grid.Controls.Add(b);
         }
-        c.Height = GroupHeight(items.Length);
-        _groups.Add((c, title, f));
-        Ui.AddFill(c, f);
-        c.Margin = new Padding(0, 0, Theme.S(14), Theme.S(14));
+        _groups.Add((c, title, c.Grid));
         _flow.Controls.Add(c);
     }
+
+    readonly ToolTip _tip = new() { InitialDelay = 600 };
 
     static void RunCmd(string title, string file, string args, bool needAdmin)
     {
@@ -432,7 +428,8 @@ class ToolsPage : Page
     static void ShowSettings()
     {
         using var f = new Form { Text = "Postavke", StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, Font = Theme.Base, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
-        f.ClientSize = new Size(Theme.S(520), Theme.S(380));
+        var wa = Screen.FromControl(App.Main).WorkingArea;
+        f.ClientSize = new Size(Math.Min(Theme.S(560), wa.Width - Theme.S(40)), Math.Min(Theme.S(470), wa.Height - Theme.S(60)));
         var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(Theme.S(14)), AutoScroll = true };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Theme.S(190)));
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -458,6 +455,14 @@ class ToolsPage : Page
         Row("Izvještaj:", open);
         var awake = new CheckBox { Text = "Spriječi spavanje dok program radi", Checked = Settings.KeepAwake, AutoSize = true };
         Row("Napajanje:", awake);
+        // Veličina prikaza (UiZoom): 100 = automatski prema ekranu (uz smanjenje na malim ekranima)
+        var zooms = new List<int> { 100, 80, 90, 110, 125, 150 };
+        if (!zooms.Contains(Settings.UiZoom)) zooms.Add(Settings.UiZoom);
+        var zoom = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(280) };
+        foreach (var z in zooms) zoom.Items.Add(z == 100 ? "Automatski (prema ekranu)" : z + " %");
+        zoom.SelectedIndex = zooms.IndexOf(Settings.UiZoom);
+        Row("Veličina prikaza:", zoom);
+        Row("", Ui.Lbl("manje = više stane na ekran · primjenjuje se nakon ponovnog pokretanja", Theme.Small, Theme.Muted));
         var paths = Ui.Lbl("Izvještaji: " + AppPaths.ReportsDir + "\nDrajveri: " + AppPaths.DriversDir + "\nPostavke: " + AppPaths.SettingsFile, Theme.Small, Theme.Muted);
         Row("Folderi:", paths);
         var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(48); bar.Padding = new Padding(Theme.S(6));
@@ -468,9 +473,20 @@ class ToolsPage : Page
             Settings.KeyboardIso = iso.Checked; Settings.KeyboardNumpad = num.Checked;
             Settings.OpenAfterSave = open.Checked;
             Settings.KeepAwake = awake.Checked; App.SetKeepAwake(awake.Checked);
+            int newZoom = zooms[Math.Max(0, zoom.SelectedIndex)];
+            bool zoomChanged = newZoom != Settings.UiZoom;
+            Settings.UiZoom = newZoom;
             Settings.Save();
             App.Main.Report?.LoadMeta();
             f.Close();
+            if (zoomChanged && MessageBox.Show(App.Main, "Nova veličina prikaza se primjenjuje nakon ponovnog pokretanja programa.\n\n" +
+                    "Pokrenuti program ponovo sada? Rezultati testova i podaci o prijemu ostaju sačuvani.",
+                    "Veličina prikaza", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                Program.RestartRequested = true;
+                App.Main.Close();
+                if (!App.Main.IsDisposed && App.Main.Visible) Program.RestartRequested = false;   // zatvaranje otkazano (npr. test u toku)
+            }
         }));
         bar.Controls.Add(new UiButton("Odustani", BtnKind.Secondary, f.Close));
         Ui.AddFill(f, t);
@@ -489,11 +505,77 @@ class ToolsPage : Page
     }
 }
 
-/// <summary>Kartice u kolonama: svaka ide u trenutno najkraću kolonu – nema praznina kad su kartice različite visine.</summary>
+/// <summary>Kartica s grupom alata: dugmad u mreži čija širina ovisi o tekstu (vidi ButtonGrid).</summary>
+class ToolCard : Card
+{
+    public readonly ButtonGrid Grid = new();
+    public ToolCard(string title, string sub) : base(title, sub)
+    {
+        Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), Theme.S(12));
+        Margin = Padding.Empty;
+        Ui.AddFill(this, Grid);
+    }
+    Control Head => Controls.Cast<Control>().FirstOrDefault(c => c != Grid && c.Dock == DockStyle.Top);
+    /// <summary>Visina kartice za zadanu širinu (koliko redova dugmadi treba).</summary>
+    public int HeightFor(int width) => Padding.Vertical + (Head?.Height ?? 0) + Grid.HeightFor(width - Padding.Horizontal);
+    /// <summary>Najmanja razumna širina: dvije kolone dugmadi.</summary>
+    public int MinWidth => Padding.Horizontal + 2 * Grid.CellWidth + Grid.Gap;
+}
+
+/// <summary>Dugmad u kolonama jednake širine. Širina ćelije = najduži tekst na stranici (ograničeno),
+/// visina = visina fonta + razmak – zato raspored izgleda isto na 100–200 % skaliranja.</summary>
+class ButtonGrid : Panel
+{
+    public static int SharedCell;   // ista širina ćelije u svim karticama – kolone se poravnaju
+    public int Gap => Theme.S(6);
+    public int RowHeight => Math.Max(Theme.S(32), Theme.LineHeight(Theme.Base) + Theme.S(14));
+    public int CellWidth
+    {
+        get
+        {
+            if (SharedCell > 0) return SharedCell;
+            int w = Controls.Cast<Control>().Select(b => TextRenderer.MeasureText(b.Text, b.Font).Width).DefaultIfEmpty(0).Max();
+            return Math.Max(Theme.S(150), Math.Min(Theme.S(250), w + Theme.S(28)));
+        }
+    }
+    public ButtonGrid() { BackColor = Color.Transparent; Margin = Padding.Empty; Dock = DockStyle.Fill; }
+    // Stanje filtera pamtimo sami: Control.Visible vraća false dok je stranica sakrivena,
+    // pa bi raspored napravljen dok se gleda druga stranica izgubio sva dugmad.
+    readonly HashSet<Control> _off = new();
+    public void SetShown(Control c, bool show) { c.Visible = show; if (show) _off.Remove(c); else _off.Add(c); }
+    int ShownCount => Controls.Cast<Control>().Count(c => !_off.Contains(c));
+    public int Columns(int width) => Math.Max(1, Math.Min(Math.Max(1, ShownCount), (width + Gap) / (CellWidth + Gap)));
+    public int HeightFor(int width)
+    {
+        int n = ShownCount; if (n == 0) return 0;
+        int rows = (n + Columns(width) - 1) / Columns(width);
+        return rows * RowHeight + (rows - 1) * Gap;
+    }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        int W = ClientSize.Width; if (W < 10) return;
+        int cols = Columns(W), cw = (W - (cols - 1) * Gap) / cols, i = 0;
+        foreach (Control b in Controls)
+        {
+            if (_off.Contains(b)) continue;
+            int c = i % cols, r = i / cols;
+            int x = c * (cw + Gap);
+            b.SetBounds(x, r * (RowHeight + Gap), c == cols - 1 ? W - x : cw, RowHeight);
+            i++;
+        }
+    }
+}
+
+/// <summary>Kartice u kolonama: broj kolona prema širini prozora, kartice se rastegnu na širinu kolone,
+/// a svaka ide u trenutno najkraću kolonu – nema praznina ni vodoravno ni okomito.</summary>
 class MasonryPanel : Panel
 {
     bool _busy;
+    readonly HashSet<Control> _off = new();
     public MasonryPanel() { AutoScroll = true; DoubleBuffered = true; }
+    /// <summary>Prikaži/sakrij karticu (filter). Ne oslanjati se na Control.Visible – vidi ButtonGrid.SetShown.</summary>
+    public void SetShown(Control c, bool show) { c.Visible = show; if (show) _off.Remove(c); else _off.Add(c); }
 
     protected override void OnLayout(LayoutEventArgs e)
     {
@@ -502,19 +584,32 @@ class MasonryPanel : Panel
         _busy = true;
         try
         {
-            var items = Controls.Cast<Control>().Where(c => c.Visible).ToList();
+            var items = Controls.Cast<Control>().Where(c => !_off.Contains(c)).ToList();
             if (items.Count == 0) { AutoScrollMinSize = Size.Empty; return; }
-            int colW = items.Max(c => c.Width + c.Margin.Horizontal);
-            int cols = Math.Max(1, (ClientSize.Width - Padding.Horizontal) / Math.Max(1, colW));
+            int gap = Theme.S(12);
+            int W = Ui.ContentWidth(this) - Padding.Horizontal - 1;
+            var cards = items.OfType<ToolCard>().ToList();
+            if (ButtonGrid.SharedCell == 0 && cards.Count > 0)
+            {
+                ButtonGrid.SharedCell = 0;
+                ButtonGrid.SharedCell = cards.Max(c => c.Grid.CellWidth);
+            }
+            int minW = cards.Count > 0 ? cards.Max(c => c.MinWidth) : items.Max(c => c.Width);
+            int cols = Math.Max(1, Math.Min(items.Count, (W + gap) / (minW + gap)));
+            int colW = (W - (cols - 1) * gap) / cols;
             var h = new int[cols];
             var sp = AutoScrollPosition;
             foreach (var c in items)
             {
                 int col = Array.IndexOf(h, h.Min());
-                c.Location = new Point(Padding.Left + col * colW + c.Margin.Left + sp.X, Padding.Top + h[col] + c.Margin.Top + sp.Y);
-                h[col] += c.Height + c.Margin.Vertical;
+                int x = Padding.Left + col * (colW + gap);
+                int ch = c is ToolCard tc ? tc.HeightFor(colW) : c.Height;
+                c.SetBounds(x + sp.X, Padding.Top + h[col] + sp.Y, c is ToolCard ? colW : Math.Min(c.Width, colW), ch);
+                h[col] += ch + gap;
             }
-            AutoScrollMinSize = new Size(0, h.Max() + Padding.Vertical);
+            int total = h.Max() - gap + Padding.Vertical;
+            var min = total > ClientSize.Height ? new Size(0, total) : Size.Empty;
+            if (AutoScrollMinSize != min) AutoScrollMinSize = min;
         }
         finally { _busy = false; }
     }

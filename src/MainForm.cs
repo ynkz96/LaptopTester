@@ -28,6 +28,7 @@ class MainForm : Form
     readonly WinTimer _toastTimer = new() { Interval = 5000 };
     Page _current;
     bool _collecting;
+    readonly ToolTip _headTip = new();
 
     public OverviewPage Overview;
     public TestsPage Tests;
@@ -60,7 +61,18 @@ class MainForm : Form
         actions.Controls.Add(new UiButton("Spremi izvještaj  (Ctrl+S)", BtnKind.Primary, QuickSave) { MinimumSize = new Size(Theme.S(200), Theme.S(38)), Glyph = G.Save });
         actions.Controls.Add(new UiButton(Theme.HasIconFont ? "Osvježi (F5)" : "↻ Osvježi (F5)", BtnKind.Secondary, () => Collect()) { MinimumSize = new Size(Theme.S(130), Theme.S(38)), Glyph = G.Refresh });
         top.Controls.Add(_pageTitle); top.Controls.Add(_pageSub); top.Controls.Add(actions);
-        top.Resize += (s, e) => actions.Location = new Point(top.Width - actions.Width - Theme.S(14), Theme.S(14));
+        _pageTitle.AutoSize = false; _pageTitle.AutoEllipsis = true;
+        _pageSub.AutoSize = false; _pageSub.AutoEllipsis = true;
+        _pageTitle.Height = Theme.LineHeight(Theme.H1) + Theme.S(6);
+        _pageSub.Height = Theme.LineHeight(Theme.Base) + Theme.S(4);
+        top.Resize += (s, e) =>
+        {
+            actions.Location = new Point(top.Width - actions.Width - Theme.S(14), Theme.S(14));
+            // naslov i podnaslov ne smiju ići ispod dugmadi – duži tekst dobije "…" (cijeli je u tooltipu)
+            int room = Math.Max(Theme.S(120), actions.Left - Theme.S(12));
+            _pageTitle.Width = room - _pageTitle.Left;
+            _pageSub.Width = room - _pageSub.Left;
+        };
 
         // Statusna traka
         var status = new Panel { BackColor = Color.White };
@@ -123,7 +135,7 @@ class MainForm : Form
             if (Theme.HasIconFont)
                 using (var f = Theme.Icon(17f)) TextRenderer.DrawText(g, G.Laptop, f, logo, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             else TextRenderer.DrawText(g, "LT", Theme.H3, logo, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            using (var tf = new Font("Segoe UI", 14f, FontStyle.Bold))
+            using (var tf = Theme.F("Segoe UI", 14f, FontStyle.Bold))
                 TextRenderer.DrawText(g, "LaptopTester", tf, new Point(Theme.S(66), Theme.S(18)), Color.White, TextFormatFlags.NoPadding);
             TextRenderer.DrawText(g, "servis · test · inventar", Theme.Small, new Point(Theme.S(67), Theme.S(44)), Color.FromArgb(148, 163, 184), TextFormatFlags.NoPadding);
         };
@@ -198,13 +210,14 @@ class MainForm : Form
         _current = p;
         _pageTitle.Text = p.Title;
         _pageSub.Text = p.Subtitle;
+        _headTip.SetToolTip(_pageSub, p.Subtitle);
         p.OnActivated();
     }
 
     public void SetSubtitle(Page p, string s)
     {
         p.Subtitle = s;
-        if (_current == p) _pageSub.Text = s;
+        if (_current == p) { _pageSub.Text = s; _headTip.SetToolTip(_pageSub, s); }
     }
 
     ToastPanel _toast;

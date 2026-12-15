@@ -195,15 +195,15 @@ table{border-collapse:collapse;margin-top:1.2mm;font-size:7.3pt;line-height:1.22
         var h = App.Hw;
         if (h == null) { App.Main?.Toast("Konfiguracija još nije iščitana."); return; }
         using var f = new Form { Text = "Tekst za oglas", StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, Font = Theme.Base, Size = new Size(Theme.S(720), Theme.S(560)), BackColor = Theme.Bg };
-        var info = Ui.Lbl("Tekst je generisan iz iščitanih podataka i rezultata testova. Možete ga urediti prije kopiranja.", Theme.Small, Theme.Muted, false);
-        var tb = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Segoe UI", 10.5f), Text = AdText(h).Replace("\n", Environment.NewLine).Replace("\r\r", "\r"), BorderStyle = BorderStyle.None };
+        var info = new WrapLabel("Tekst je generisan iz iščitanih podataka i rezultata testova. Možete ga urediti prije kopiranja.", Theme.Small, Theme.Muted) { Padding = new Padding(Theme.S(12), Theme.S(8), Theme.S(12), Theme.S(6)) };
+        var tb = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Theme.F("Segoe UI", 10.5f), Text = AdText(h).Replace("\n", Environment.NewLine).Replace("\r\r", "\r"), BorderStyle = BorderStyle.None };
         var host = new Panel { BackColor = Color.White, Padding = new Padding(Theme.S(12)) };
         Ui.AddFill(host, tb);
         var bar = Ui.Flow(false, FlowDirection.RightToLeft); bar.Height = Theme.S(50); bar.Padding = new Padding(Theme.S(6));
         bar.Controls.Add(new UiButton("Zatvori", BtnKind.Secondary, f.Close));
         bar.Controls.Add(new UiButton("Kopiraj", BtnKind.Primary, () => { App.Copy(tb.Text); App.Main?.Toast("Tekst oglasa kopiran."); }));
         Ui.AddFill(f, host);
-        Ui.AddTop(f, info, Theme.S(34));
+        Ui.AddTop(f, info);
         Ui.AddBottom(f, bar);
         f.ShowDialog(App.Main);
     }

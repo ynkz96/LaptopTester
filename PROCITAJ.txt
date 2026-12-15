@@ -1,5 +1,5 @@
 ﻿==========================================================================
- LaptopTester 1.3.0 — servis, testiranje i inventar laptopa
+ LaptopTester 1.3.1 — servis, testiranje i inventar laptopa
 ==========================================================================
 
 Prenosivi program (jedan .exe) za iščitavanje kompletne konfiguracije
@@ -10,6 +10,43 @@ direktno s USB-a.
 Zahtjevi: Windows 10 (1803+) ili Windows 11. .NET Framework 4.7.2+ je
 već ugrađen u Windows, ništa se ne treba dodatno instalirati.
 
+
+--------------------------------------------------------------------------
+ NOVO U 1.3.1
+--------------------------------------------------------------------------
+ - ČITLJIVO NA SVIM EKRANIMA. Na laptopima s uvećanim prikazom (npr. 14"
+   Full HD na 150 %) dio teksta na Pregledu je bio odsječen. Sada se
+   sve slaže prema stvarnoj veličini slova:
+     • Pregled bira 3, 4 ili 6 kolona pločica prema širini prozora; ako
+       ni tako ne stane, stranica se pomjera (scroll) – ništa se više
+       ne odsijeca,
+     • upute u test prozorima, poruke na stranicama Programi, Mreža i
+       Izvještaj, i zaključak analize performansi prelaze u novi red
+       umjesto da se skrate,
+     • naslov i opis stranice ne idu više ispod dugmadi Osvježi/Spremi.
+   Raspored je provjeren (simulacijom) za Windows zoom 100, 125, 150,
+   175 i 200 % i rezolucije od 1366×768 do 2560×1600.
+ - Na premalom ekranu (npr. 1366×768 na 125 % ili Full HD na 175 %)
+   program se sam malo smanji da sve stane. Ako želite drugačije:
+   Servisni alati → Postavke → Veličina prikaza (Automatski, 80–150 %),
+   primjenjuje se nakon ponovnog pokretanja (program nudi da se odmah
+   ponovo pokrene; rezultati testova ostaju sačuvani).
+ - SERVISNI ALATI su kompaktni: dugmad su u mreži, kartice se slažu
+   jedna do druge i jedna ispod druge bez praznog prostora.
+ - Testovi: kartice testova se rastegnu na širinu prozora; sažetak
+   (Testirano / ispravno / neispravno) ide ispod dugmadi kad nema mjesta.
+ - Programi: kolone liste se prilagođavaju širini (bez vodoravnog
+   scrolla), poruka o winget-u se vidi cijela.
+ - ISPRAVLJEN CHRIS TITUS WINUTIL. U 1.2.0/1.3.0 je provjera "da li je
+   server vratio web stranicu" pogrešno odbijala pravu skriptu (ona
+   počinje komentarom "<#"), pa se WinUtil nikad nije pokrenuo. Sada:
+     • preuzima se s christitus.com/win, a ako to ne uspije, direktno
+       sa zvaničnog GitHub izdanja,
+     • PowerShell prozor ostaje otvoren i ispiše razlog ako nešto ne
+       uspije (nema interneta, blokada antivirusa...),
+     • pokreće se isto kao što WinUtil sam sebe pokreće (administrator,
+       -ExecutionPolicy Bypass samo za taj prozor).
+   Prozor WinUtil-a se otvara 5–20 sekundi nakon potvrde.
 
 --------------------------------------------------------------------------
  NOVO U 1.3.0
@@ -45,8 +82,8 @@ već ugrađen u Windows, ništa se ne treba dodatno instalirati.
    Instaliraj označeno.
  - Servisni alati: kartice se slažu u kolone bez praznina; grupa
    Drajveri je prva.
- - Uključene sve izmjene iz 1.2.0 (vidi ispod). Od vanjskih alata
-   ostaje samo Chris Titus WinUtil.
+ - Uključene izmjene iz 1.2.0 (vidi ispod), osim MAS pokretača.
+   Od vanjskih alata je uključen Chris Titus WinUtil.
 
 --------------------------------------------------------------------------
  NOVO U 1.2.0
@@ -72,13 +109,11 @@ već ugrađen u Windows, ništa se ne treba dodatno instalirati.
    vidi se u statusnoj traci i u Postavkama.
  - Servisni alati → Vanjski alati. Chris Titus Tech WinUtil se otvara u
    posebnom prozoru. Nakon potvrde PowerShell preko interneta preuzima
-   trenutnu skriptu i izvršava je kao administrator. Provjerite izvor
+   trenutnu skriptu (christitus.com/win, rezerva: GitHub izdanje) i
+   izvršava je kao administrator. Provjerite izvor
    prije potvrde. Sadržaj se može mijenjati i LaptopTester ne provjerava
    digitalni potpis skripte. Sami birate opcije u alatu.
    WinUtil  https://github.com/ChrisTitusTech/winutil
-   Skripte za aktivaciju bez licence (MAS, KMS i sl.) program namjerno
-   ne nudi. Za Windows koristite Windows licenca → Aktiviraj ključem
-   iz BIOS-a ili kupljeni ključ.
  - Novi izvještaji prikazuju samo zadnjih pet znakova OEM ključa.
    Cijeli ključ je dostupan preko Kopiraj OEM ključ. Stari izvještaji
    mogu sadržavati cijele ključeve. Test diska koristi vlastiti fajl.

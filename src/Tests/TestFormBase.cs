@@ -31,13 +31,30 @@ class TestFormBase : Form
         _title = Ui.Lbl(title, Theme.H2);
         _title.Location = new Point(Theme.S(18), Theme.S(10));
         Instructions = Ui.Lbl(instructions, Theme.Base, Theme.Muted, false);
-        Instructions.Location = new Point(Theme.S(18), Theme.S(40));
-        Instructions.Size = new Size(Theme.S(w) - Theme.S(40), Theme.S(44));
-        Instructions.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
         head.Controls.Add(_title);
         head.Controls.Add(Instructions);
         head.Paint += (s, e) => { using var p = new Pen(Theme.Border); e.Graphics.DrawLine(p, 0, head.Height - 1, head.Width, head.Height - 1); };
-        head.Resize += (s, e) => Instructions.Width = head.Width - Theme.S(36);
+        // Visina zaglavlja prati tekst upute: na uskom ekranu / većem zoomu uputa ide u više redova, ne odsijeca se.
+        bool fitting = false;
+        void FitHead()
+        {
+            if (fitting || head.Width <= 0) return;
+            fitting = true;
+            try
+            {
+                int iw = Math.Max(Theme.S(100), head.ClientSize.Width - Theme.S(36));
+                int top = Math.Max(Theme.S(40), _title.Bottom + Theme.S(4));
+                int th = TextRenderer.MeasureText(Instructions.Text ?? "", Instructions.Font, new Size(iw, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height + Theme.S(3);
+                Instructions.Bounds = new Rectangle(Theme.S(18), top, iw, th);
+                int hh = Math.Max(Theme.S(90), top + th + Theme.S(10));
+                if (head.Height != hh) head.Height = hh;
+            }
+            catch { }
+            finally { fitting = false; }
+        }
+        head.Resize += (s, e) => FitHead();
+        Instructions.TextChanged += (s, e) => FitHead();
 
         // Traka s rezultatom
         var bar = new Panel { BackColor = Color.White, Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), Theme.S(10)) };

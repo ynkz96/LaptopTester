@@ -16,7 +16,7 @@ class StatTile : Control
         BackColor = Color.White;
         Margin = new Padding(Theme.S(4));
         Cursor = Cursors.Hand;
-        _valueSmall ??= new Font(Theme.Bold.FontFamily, 9f, FontStyle.Bold);
+        _valueSmall ??= Theme.F(Theme.Bold.FontFamily, 9f, FontStyle.Bold);
     }
 
     public void Set(string value, string sub, Lvl lvl = Lvl.Normal) { Value = value ?? ""; Sub = sub ?? ""; Level = lvl; Invalidate(); }
@@ -43,7 +43,14 @@ class StatTile : Control
         return t.Substring(0, lo).TrimEnd(' ', '·', ',') + "…";
     }
 
-    static int LineH(Font f) => TextRenderer.MeasureText("Ag", f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Height;
+    static int LineH(Font f) => Theme.LineHeight(f);
+
+    /// <summary>Najmanja visina pri kojoj se vide naslov, vrijednost i jedan red opisa (računa se iz fontova,
+    /// pa vrijedi za svako Windows skaliranje i veličinu prikaza).</summary>
+    public static int MinHeight() => Math.Max(Theme.S(58),
+        Theme.S(10) + LineH(Theme.SmallBold) + Theme.S(4) + LineH(Theme.Bold) + Theme.S(3) + LineH(Theme.Small) + Theme.S(9));
+    /// <summary>Visina za dva reda opisa.</summary>
+    public static int PrefHeight() => MinHeight() + LineH(Theme.Small) + Theme.S(4);
 
     /// <summary>Prelama tekst po riječima u najviše maxLines redova; zadnji red nosi ostatak (crta se s "…").</summary>
     public static List<string> Wrap(string text, Font f, int width, int maxLines)
@@ -97,7 +104,7 @@ class StatTile : Control
         var vf = Theme.Bold;
         if (W(v, vf) > textW) vf = _valueSmall;
         int vlh = LineH(vf);
-        int y = Theme.S(28);
+        int y = Theme.S(10) + LineH(Theme.SmallBold) + Theme.S(4);
         var subLines = Sub.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
         int slh = LineH(Theme.Small);
         int bottom = Height - Theme.S(6);
@@ -233,6 +240,9 @@ class OverviewPage : Page
     readonly ListView _warn = new() { View = View.Details, HeaderStyle = ColumnHeaderStyle.None, BorderStyle = BorderStyle.None, FullRowSelect = true, Font = Theme.Base, ShowItemToolTips = true };
     readonly ToolTip _tip = new() { InitialDelay = 400, AutoPopDelay = 15000 };
     readonly FlowLayoutPanel _heroBtns = Ui.Flow(false);
+    readonly ScrollHost _body = new() { BackColor = Theme.Bg };
+    Card _warnCard;
+    int _chipsY;
     Label _warnTitle;
     string _name = "Iščitavam konfiguraciju…", _scoreText = "", _scoreSub = "";
     List<string> _chips = new() { "Ovo traje 5–20 sekundi (SMART, baterija, aktivacija…)" };
@@ -267,24 +277,19 @@ class OverviewPage : Page
         _hero.Controls.Add(_heroBtns);
         _hero.Resize += (s, e) => LayoutHero();
 
-        // ---- Pločice 3 x 4
-        var grid = new TableLayoutPanel { ColumnCount = 3, RowCount = 4, BackColor = Theme.Bg, Margin = Padding.Empty, Padding = Padding.Empty };
-        for (int i = 0; i < 3; i++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-        for (int i = 0; i < 4; i++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
-        int idx = 0;
+        // ---- Pločice (raspored u ArrangeBody: 3, 4 ili 6 kolona prema prostoru)
         foreach (var (key, cap, glyph, tint) in TileDefs)
         {
-            var t = new StatTile { Caption = cap, Glyph = glyph, Tint = tint, Dock = DockStyle.Fill, Margin = new Padding(Theme.S(5)) };
+            var t = new StatTile { Caption = cap, Glyph = glyph, Tint = tint, Margin = Padding.Empty };
             _tiles[key] = t;
             string k = key;
             t.Click += (s, e) => ShowDetails(k);
             _tip.SetToolTip(t, "Klikni za detalje");
-            grid.Controls.Add(t, idx % 3, idx / 3);
-            idx++;
+            _body.Controls.Add(t);
         }
 
         // ---- Upozorenja
-        var warnCard = new Card("Upozorenja i napomene", null, G.Warning) { HeadColor = Theme.Warn };
+        var warnCard = _warnCard = new Card("Upozorenja i napomene", null, G.Warning) { HeadColor = Theme.Warn };
         _warnTitle = warnCard.TitleLabel;
         var intake = new UiButton("Brzi prijem", BtnKind.Ghost, ShowIntake)
             { AutoSize = false, Size = new Size(Theme.S(140), Theme.S(31)), Dock = DockStyle.Right };
@@ -299,11 +304,78 @@ class OverviewPage : Page
         };
         Ui.AddFill(warnCard, _warn);
 
-        Ui.AddFill(this, grid);
-        Ui.AddTop(this, _hero, Theme.S(152));
-        Ui.AddTop(this, Ui.Gap(10));
-        Ui.AddBottom(this, warnCard, Theme.S(168));
-        Ui.AddBottom(this, Ui.Gap(6));
+        _hero.Height = Theme.S(152);
+        _hero.Margin = warnCard.Margin = Padding.Empty; // ScrollHost računa margine u širinu sadržaja
+        _body.Controls.Add(_hero);
+        _body.Controls.Add(warnCard);
+        _body.Arrange = ArrangeBody;
+        Ui.AddFill(this, _body);
+    }
+
+    /// <summary>Visina zaglavlja iz stvarnih fontova (naziv, "pilule", dugmad), najmanje kao ranije.</summary>
+    int HeroHeight()
+    {
+        using var nf = Theme.F("Segoe UI", 19f, FontStyle.Bold);
+        _chipsY = Math.Max(Theme.S(56), Theme.S(14) + Theme.LineHeight(nf) + Theme.S(6));
+        int h = _chipsY + Theme.S(24) + Theme.S(12) + _heroBtns.Height + Theme.S(12);
+        return Math.Max(Math.Max(Theme.S(152), _ring.Height + Theme.S(28)), h);
+    }
+
+    int WarnHeight(int rows)
+    {
+        int rowH = _warn.Font.Height + Theme.S(5);
+        try { if (_warn.IsHandleCreated && _warn.Items.Count > 0) rowH = Math.Max(rowH, _warn.GetItemRect(0).Height); } catch { }
+        var head = _warnTitle?.Parent;
+        return _warnCard.Padding.Vertical + (head?.Height ?? Theme.S(32)) + rows * rowH + Theme.S(8);
+    }
+
+    /// <summary>Raspored Pregleda: zaglavlje, pločice, upozorenja. Pločice nikad nisu niže od sadržaja
+    /// (StatTile.MinHeight); ako prozor nije dovoljno visok, bira se više kolona (4 ili 6), a tek onda
+    /// se stranica pomjera (scroll) – ništa se ne odsijeca, na bilo kojoj rezoluciji i skaliranju.</summary>
+    void ArrangeBody(ScrollHost host)
+    {
+        int W = Ui.ContentWidth(host) - 1, H = host.ClientSize.Height;
+        if (W < 60 || H < 60) return;
+        int gap = Theme.S(10);
+        var sp = host.AutoScrollPosition;
+        var tiles = TileDefs.Select(d => _tiles[d.key]).ToList();
+        int n = tiles.Count;
+
+        int heroH = HeroHeight();
+        int warnRows = Math.Max(2, Math.Min(6, _warn.Items.Count));
+        int warnMin = WarnHeight(2), warnPref = WarnHeight(warnRows);
+        int tMin = StatTile.MinHeight(), tPref = StatTile.PrefHeight(), tMax = tPref + Theme.S(22);
+
+        int colsMax = Math.Max(1, (W + gap) / (Theme.S(230) + gap));
+        int Rows(int c) => (n + c - 1) / c;
+        int Need(int c) => Rows(c) * tMin + (Rows(c) - 1) * gap;
+        int room = H - heroH - warnMin - 2 * gap;
+        int cols = Math.Min(3, colsMax);
+        if (colsMax >= 4 && Need(cols) > room) cols = 4;
+        if (colsMax >= 6 && Need(cols) > room) cols = 6;
+        int rows = Rows(cols);
+
+        int th = (H - heroH - warnPref - 2 * gap - (rows - 1) * gap) / rows;
+        if (th < tMin) th = (H - heroH - warnMin - 2 * gap - (rows - 1) * gap) / rows;
+        th = Math.Max(tMin, Math.Min(tMax, th));
+        int tilesH = rows * th + (rows - 1) * gap;
+        int warnH = Math.Max(warnMin, H - heroH - tilesH - 2 * gap);
+
+        _hero.SetBounds(sp.X, sp.Y, W, heroH);
+        int y = heroH + gap;
+        int tw = (W - (cols - 1) * gap) / cols;
+        for (int i = 0; i < n; i++)
+        {
+            int c = i % cols, r = i / cols;
+            int x = c * (tw + gap);
+            int w = c == cols - 1 ? W - x : tw;
+            tiles[i].SetBounds(sp.X + x, sp.Y + y + r * (th + gap), w, th);
+        }
+        y += tilesH + gap;
+        _warnCard.SetBounds(sp.X, sp.Y + y, W, warnH);
+        y += warnH;
+        var min = y > H + 1 ? new Size(0, y) : Size.Empty;
+        if (host.AutoScrollMinSize != min) host.AutoScrollMinSize = min;
     }
 
     void LayoutHero()
@@ -334,10 +406,10 @@ class OverviewPage : Page
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int x = Theme.S(24) + (_spin.Visible ? Theme.S(36) : 0);
         int maxW = _ring.Left - x - Theme.S(30);
-        using (var nf = new Font("Segoe UI", 19f, FontStyle.Bold))
+        using (var nf = Theme.F("Segoe UI", 19f, FontStyle.Bold))
             TextRenderer.DrawText(g, StatTile.Fit(_name, nf, maxW), nf, new Point(x, Theme.S(14)), Color.White, TextFormatFlags.NoPadding);
         // "pilule" s podacima
-        int cx = Theme.S(24), cy = Theme.S(56);
+        int cx = Theme.S(24), cy = _chipsY > 0 ? _chipsY : Theme.S(56);
         foreach (var c in _chips.Where(x => x.Length > 0))
         {
             var w = TextRenderer.MeasureText(c, Theme.SmallBold).Width + Theme.S(18);
@@ -465,6 +537,7 @@ class OverviewPage : Page
         if (h.Warnings.Count == 0) _warn.Items.Add(new ListViewItem("Nema upozorenja u dostupnim podacima.") { ForeColor = Theme.Muted });
         _warn.EndUpdate();
         if (_warnTitle != null) _warnTitle.Text = h.Warnings.Count > 0 ? $"Upozorenja i napomene ({h.Warnings.Count})" : "Upozorenja i napomene";
+        _body.PerformLayout();
 
         foreach (var kv in _tiles) _tip.SetToolTip(kv.Value, (kv.Value.Value + "\n" + kv.Value.Sub).Trim() + "\n\nKlikni za detalje");
         App.Main?.SetSubtitle(this, $"Iščitano {h.Collected:dd.MM.yyyy HH:mm:ss}" + (h.IsAdmin ? "" : "  ·  bez admin prava (dio podataka nedostupan)"));

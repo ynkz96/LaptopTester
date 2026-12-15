@@ -187,7 +187,8 @@ class SoftwarePage : Page
 {
     readonly ListView _lv = new() { View = View.Details, CheckBoxes = true, FullRowSelect = true, BorderStyle = BorderStyle.None, Font = Theme.Base, HideSelection = false, ShowItemToolTips = true };
     readonly TextBox _log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = Theme.Mono, BackColor = Color.FromArgb(15, 23, 42), ForeColor = Color.FromArgb(203, 213, 225), BorderStyle = BorderStyle.None, WordWrap = true };
-    readonly Label _status = Ui.Lbl("", Theme.Bold, Theme.Text, false), _wingetInfo = Ui.Lbl("", Theme.Small, Theme.Muted, false), _selInfo = Ui.Lbl("", Theme.Small, Theme.Muted);
+    readonly WrapLabel _status = new("", Theme.Bold, Theme.Text), _wingetInfo = new("", Theme.Small, Theme.Muted) { MinLines = 2, Padding = new Padding(0, 0, 0, Theme.S(6)) };
+    readonly Label _selInfo = Ui.Lbl("", Theme.Small, Theme.Muted);
     readonly Meter _prog = new() { BarColor = Theme.Accent };
     readonly UiButton _install, _stop;
     List<SwItem> _items = new();
@@ -207,7 +208,7 @@ class SoftwarePage : Page
         _lv.Columns.Add("Stanje", Theme.S(110));
         _lv.Columns.Add("ID", Theme.S(200));
         _lv.ItemChecked += (s, e) => UpdateSel();
-        _lv.Resize += (s, e) => { if (_lv.Columns.Count == 4) _lv.Columns[1].Width = Math.Max(Theme.S(160), _lv.ClientSize.Width - _lv.Columns[0].Width - _lv.Columns[2].Width - _lv.Columns[3].Width - 4); };
+        _lv.Resize += (s, e) => FitColumns();
 
         var presets = Ui.Flow(true); presets.AutoSize = true; presets.MaximumSize = new Size(Theme.S(2000), 0);
         presets.Padding = new Padding(0, 0, 0, Theme.S(6));
@@ -238,8 +239,6 @@ class SoftwarePage : Page
         btns.Controls.Add(new UiButton("Ažuriraj sve programe ↗", BtnKind.Secondary, UpgradeAll) { Glyph = G.Update });
         btns.Controls.Add(new UiButton("Windows Update ↗", BtnKind.Ghost, () => App.Launch("ms-settings:windowsupdate")) { Glyph = G.Update });
         btns.Controls.Add(new UiButton("Store ažuriranja ↗", BtnKind.Ghost, () => App.Launch("ms-windows-store://downloadsandupdates")) { Glyph = G.Apps });
-        _wingetInfo.Height = Theme.S(54);
-        _status.Height = Theme.S(26);
         var logHost = new Panel { BackColor = _log.BackColor, Padding = new Padding(Theme.S(10), Theme.S(8), Theme.S(6), Theme.S(8)) };
         Ui.AddFill(logHost, _log);
         Ui.AddFill(run, logHost);
@@ -259,6 +258,25 @@ class SoftwarePage : Page
     public override void OnActivated()
     {
         if (!_loaded) { _loaded = true; Reload(); }
+    }
+
+    /// <summary>Kolone dijele širinu liste: na uskom prozoru / većem zoomu se sužavaju umjesto vodoravnog scrolla.</summary>
+    void FitColumns()
+    {
+        if (_lv.Columns.Count != 4) return;
+        int avail = _lv.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4;
+        if (avail <= 0) return;
+        int prog = Theme.S(210), stanje = Theme.S(110), id = Theme.S(200);
+        if (avail - prog - stanje - id < Theme.S(300))
+        {
+            prog = Math.Max(Theme.S(130), (int)(avail * 0.30));
+            stanje = Math.Max(Theme.S(80), Math.Min(Theme.S(110), (int)(avail * 0.14)));
+            id = Math.Max(Theme.S(70), (int)(avail * 0.18));
+        }
+        int opis = Math.Max(Theme.S(120), avail - prog - stanje - id);
+        _lv.BeginUpdate();
+        try { _lv.Columns[0].Width = prog; _lv.Columns[1].Width = opis; _lv.Columns[2].Width = stanje; _lv.Columns[3].Width = id; }
+        finally { _lv.EndUpdate(); }
     }
 
     void Log(string s)

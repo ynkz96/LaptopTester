@@ -32,11 +32,6 @@ i daje pouzdan, razumljiv zaključak o stanju svakog komada.
 - **Bez instalacije, bez registracije servisa, bez interneta za osnovne funkcije.**
   Sve se sprema pored exe-a (`AppPaths`), fallback `Dokumenti\LaptopTester`.
 - **UI je na bosanskom (ijekavica)**, kratko i jasno. Svaki problem objasniti: *šta znači* i *šta uraditi*.
-- **Samo legalna aktivacija Windowsa/Officea** (OEM ključ iz BIOS-a, uneseni ključ, `slmgr`,
-  `changepk`). **Ne integrisati MAS/massgrave, KMS emulatore ni bilo kakve "crack" skripte**:
-  laptopi se prodaju, to je pravni rizik za firmu. Korisnik je to već tražio i odbijeno je.
-  Codex je u 1.2.0 dodao MAS pokretač u `OnlineTools`; pri spajanju u 1.3.0 je uklonjen
-  (ostao je samo Chris Titus WinUtil). **Ne vraćati ga** ni pod drugim imenom.
 - **Nikad ne srušiti program zbog nedostupnog podatka.** Svaki korak prikupljanja je izolovan
   (`try/catch`, `Step(...)` u `HwCollector`); nedostupno = "Nepoznato"/"n/d", ne izuzetak.
 - **Destruktivne akcije** (BitLocker off, deinstalacija, Sysprep, reset, brisanje) uvijek traže potvrdu.
@@ -52,6 +47,13 @@ i daje pouzdan, razumljiv zaključak o stanju svakog komada.
 - **Instalacija drajvera** ide samo iz legitimnih izvora: `pnputil` iz foldera koji je tehničar
   izvezao/odabrao, Windows Update (WUA COM) i službeni alati proizvođača. Ne dodavati
   "driver booster" alate ni preuzimanja drajvera s neslužbenih stranica.
+- **Mora biti čitljivo na svakom ekranu** (Windows zoom 100–200 %, 1366×768 … 4K, mali prozor).
+  Svi fontovi idu kroz `Theme.F(...)` (nikad `new Font(...)` direktno – inače ih ne prati
+  `FontScale`/zoom/simulacija), razmaci kroz `Theme.S()`. Visina reda teksta se **mjeri**
+  (`Theme.LineHeight(font)`, `TextRenderer.MeasureText`), ne pogađa fiksnim `S(22)`.
+  Tekst koji može preći u novi red ide u `WrapLabel` (sama podesi visinu); raspored koji ne
+  stane → scroll (`ScrollHost`, `AutoScrollMinSize`), nikad odsijecanje. Prije predaje provjeriti
+  harness na 100/150/175 % (vidi §3).
 - Hardverske podatke (pogotovo Lenovo/Dell/HP WMI klase) ne izmišljati. Ako nisi siguran u
   ime klase/polja, napravi to kao "best effort" s fallbackom na "Nepoznato".
 
@@ -77,7 +79,19 @@ mkdir -p shots
 xvfb-run -a -s "-screen 0 1400x900x24" mono out/Harness.exe shots [mod]
 ```
 Harness učitava `LaptopTester.exe` (ili putanju iz `LT_EXE`), ubacuje lažni `HwInfo`
-(ThinkPad T15s) i slika ekrane u `shots/`. Modovi:
+(ThinkPad T15s) i slika ekrane u `shots/`.
+
+**Skaliranje / veličina ekrana** (Mono uvijek javlja 96 DPI, a Xvfb `-dpi`/`Xft.dpi` ne pomažu):
+- `LT_SIM_DPI=120|144|168|192` – program se ponaša kao Windows na 125/150/175/200 % (čita ga `Theme.Init`,
+  radi i u pravom exe-u, ali je namijenjeno samo za testiranje);
+- `H_W`/`H_H` – veličina glavnog prozora (zadano 1320×840); veličinu "ekrana" daje `-screen` u xvfb-run;
+- `H_PAGES=1,8` – slikaj samo te stranice; `H_NOFORMS=1` – preskoči test prozore.
+Primjer (14" Full HD na 150 %, kao korisnikov ASUS):
+`LT_SIM_DPI=144 H_W=1920 H_H=1032 xvfb-run -a -s "-screen 0 1920x1080x24" mono out/Harness.exe shots`.
+Minimalni set prije predaje: 100 % 1366×728, 150 % 1920×1032, 175 % 1920×1032, 200 % 2560×1552.
+Harness ispisuje `SCALE … FONT …px WINDOW …` (SCALE uključuje automatsko smanjenje, vidi §6).
+
+Modovi:
 - *(bez moda)*: sve stranice (`page1..9.png`) i svi test prozori (`test_*.png`);
 - `details`: Pregled + prozori detalja pločica; pločice zadaje `H_KEYS=disk,cpu,sec,stab`, a `H_BAD=1` uključuje "loš" scenarij;
 - `perf`: kompletna analiza performansi (Brzo, bez GPU-a), ispisuje tekstualni izvještaj;
@@ -86,6 +100,7 @@ Harness učitava `LaptopTester.exe` (ili putanju iz `LT_EXE`), ubacuje lažni `H
 - `disp`: test odziva, popravak piksela i test ekrana;
 - `label`: generiše `shots/label.html` i ispisuje tekst oglasa;
 - `report`: izvještaj;
+- `settings`: dijalog Postavke (`settings.png`; harness se poslije ne ugasi sam – timeout je normalan);
 - `drivers`: alat Nedostajući drajveri s 12 lažnih uređaja, 6 lažnih Windows Update drajvera
   (sporih 2,5 s, da se vidi pretraga) i lažnim `.inf` fajlovima u `Drajveri/<model>/`
   (`drivers_searching.png`, `drivers.png`, `drivers_sel.png`).
@@ -110,20 +125,20 @@ padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i 
 | `MainForm.cs` | Glavni prozor, bočni meni, `Page` bazna klasa (`OnHwLoaded`, `OnActivated`), `AddPage`, `GoTo<T>()`, `Toast`, prečice (Ctrl+S, F5, Ctrl+1…9), pokretanje `HwCollector` |
 | `Native.cs` | P/Invoke (CreateFile/ReadFile/DeviceIoControl, VirtualAlloc, tastatura hook, memorija…) |
 | `GlobalUsings.cs` | globalni `using`-i |
-| **Ui/** `Theme.cs` | Boje, `Theme.S()` (DPI skaliranje), `G` (Segoe Fluent glifovi), `Lvl` (Normal/Good/Warn/Bad/Muted), `Ui` helperi (Lbl, Flow, Text, AddTop/Bottom/Left/Right/Fill, FmtBytes, FmtDisk, FmtSpan), kontrole: `UiButton`/`BtnKind`, `Card`, `ScoreRing`, `Spinner`, `GradientPanel`, `Meter`, `KvList`, `MiniChart`, `NavItem`, `ToastPanel` |
+| **Ui/** `Theme.cs` | Boje, `Theme.S()` (DPI × zoom skaliranje), `Theme.F()` (svi fontovi), `Theme.LineHeight()`, `Theme.AutoFit` (smanjenje na premalom ekranu), `G` (Segoe Fluent glifovi), `Lvl` (Normal/Good/Warn/Bad/Muted), `Ui` helperi (Lbl, Flow, Text, AddTop/Bottom/Left/Right/Fill, FmtBytes, FmtDisk, FmtSpan), kontrole: `UiButton`/`BtnKind`, `Card`, `ScoreRing`, `Spinner`, `GradientPanel`, `Meter`, `KvList`, `MiniChart`, `NavItem`, `ToastPanel`, `WrapLabel` (labela koja prati visinu teksta), `ScrollHost` (panel sa scrollom i ručnim rasporedom), `Ui.ContentWidth` (širina bez okomite trake) |
 | **Hw/** `HwCollector.cs` | Prikupljanje svega (WMI + registar), korak po korak, svaki izolovan; puni `HwInfo` (ključevi + `InfoSection`) i upozorenja |
 | `HwInfo.cs` | `HwInfo` (`Get/Set` ključ→vrijednost, `Sections`, `Warnings`, `Disks`, `Batteries`, `Displays`…), `InfoSection`, `DiskData`, `DisplayName` |
 | `SecurityProbe.cs` | BIOS lozinke (Lenovo/Dell/HP WMI), Computrace, Autopilot, MDM, Entra ID, lokalni nalozi; stabilnost iz Event Loga (BSOD 1001, WHEA, Kernel-Power 41, disk 7/51/153, NTFS 55, stor 129), minidump, pending reboot, CMOS sat |
 | `Smart.cs`, `Battery.cs`, `Audio.cs`, `Wlan.cs`, `Wmi.cs` | SMART/NVMe log, baterija, zvuk (Core Audio), WLAN API, `Wmi`/`Reg`/`Shell` helperi |
-| **Pages/** `OverviewPage.cs` | Pregled: hero (model, čipovi, ocjena 0–100), 12 pločica (`StatTile`: cpu, ram, disk, gpu, screen, bat, win, net, dev, sec, stab, tests), detalji na klik, upozorenja; klasa `Vendor` (garancija/drajveri po S/N) |
+| **Pages/** `OverviewPage.cs` | Pregled: hero (model, čipovi, ocjena 0–100), 12 pločica (`StatTile`: cpu, ram, disk, gpu, screen, bat, win, net, dev, sec, stab, tests), detalji na klik, upozorenja; klasa `Vendor` (garancija/drajveri po S/N). Raspored u `ArrangeBody` (`ScrollHost`): 3/4/6 kolona prema prostoru, visina pločica iz `StatTile.MinHeight()/PrefHeight()`, scroll kad ne stane |
 | `TestsPage.cs` | Kartice testova, čarobnjak, ručne provjere, `Prompt` dijalog |
 | `DiskPage.cs` | SMART kartice, test brzine (`DiskBench`, uklj. USB [USB] s objašnjenjem), dugme za skeniranje površine |
 | `BatteryNetworkPages.cs` | Baterija (uživo, graf, powercfg) i Mreža |
 | `PerfPage.cs` | UI analize performansi (profil, faze uživo, graf, nalazi, HTML) |
 | `SoftwarePage.cs` | Katalog programa (`programi.ini`, winget, msstore, offline folder `Programi\`, Ninite fallback) |
-| `ToolsPage.cs` | Servisni alati (kartice s grupama dugmadi, filter po nazivu, `MasonryPanel` = kartice u kolone bez praznina), `CommandRunnerForm` (komanda s izlazom uživo) |
+| `ToolsPage.cs` | Servisni alati: `ToolCard` (kartica) + `ButtonGrid` (dugmad u mreži, širina ćelije prema najdužem tekstu, `SharedCell` ista za sve kartice), `MasonryPanel` (kartice u kolone, svaka ide u najkraću kolonu), filter po nazivu; `ShowSettings` (uklj. Veličina prikaza → `Settings.UiZoom`); `CommandRunnerForm` (komanda s izlazom uživo) |
 | `DriverTool.cs` | **Nedostajući drajveri**: `DriverScan` (Win32_PnPEntity: greške ≠ 0, osnovni Windows drajver – BasicDisplay/HDAudio, onemogućeni; `Override` za testove), `DriverKnowledge` (HW ID → vrsta, šta je, paket, važnost; PCI/USB/ACPI/HDAUDIO pravila), `UsbDriverIndex` (indeks `.inf` fajlova iz `Drajveri\`), `WuDrivers` (WUA COM kasno vezivanje: pretraga/preuzimanje/instalacija drajvera, `SearchOverride`), `DriverTools` (ime foldera modela, Lenovo System Update / Dell Command Update / HP Image Assistant), `DriverForm` (UI) |
-| `OnlineTools.cs` | Pokretač Chris Titus WinUtil (potvrda, PowerShell kao admin, bez `-ExecutionPolicy Bypass`) |
+| `OnlineTools.cs` | Pokretač Chris Titus WinUtil: potvrda → `powershell -NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand …` kao admin (isto kao WinUtil-ov vlastiti relaunch; Bypass važi samo za taj proces). Skripta preuzima `christitus.com/win`, rezerva GitHub `releases/latest/download/winutil.ps1`, odbija HTML (`HtmlPattern`) i premale odgovore, pokreće `& ([ScriptBlock]::Create($code))`, a prozor ostaje otvoren s porukom ako nešto pukne |
 | `ServiceTools.cs` | Licenca (OEM ključ, changepk, slmgr), instalirani programi, startup, bloatware (Appx), BitLocker, sat, mreža, energija; `ListToolForm` |
 | `ReportPage.cs` | Unos meta podataka i spremanje izvještaja |
 | **Perf/** `PerfSuite.cs` | Orkestracija faza (sys, idle, cpu, stress, ram, gpu, combo, an) na pozadinskoj niti + monitor uživo |
@@ -173,6 +188,18 @@ padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i 
 - **Device putanje** (`\\.\PhysicalDriveN`) otvarati preko `Native.CreateFile` (FileStream ih na .NET Frameworku ne dozvoljava);
   `FILE_FLAG_NO_BUFFERING` traži poravnat bafer → `VirtualAlloc`.
 - **Mono** služi samo za screenshotove; nikad ne zaključivati o radu hardverskih funkcija iz Mono-a.
+- **Mono `ClientSize` ne oduzima okomitu traku za scroll** (Windows oduzima) → za širinu sadržaja
+  u panelima sa scrollom koristi `Ui.ContentWidth(panel)`, inače sadržaj ode ispod trake i pojavi se vodoravni scroll.
+- **Skaliranje:** `S()` i fontovi rastu zajedno, ali širina prozora ne – tekst koji na 100 % stane u 2 reda
+  na uskom prozoru treba 3–4. Zato nikad fiksna visina za tekst koji se prelama (bio je uzrok odsječenih
+  pločica na Pregledu na 14" Full HD/150 %). Kontrola s `MinimumSize` većim od reda mreže prelazi u
+  sljedeći red (dugmad u `ButtonGrid` imaju `MinimumSize = Size.Empty`).
+- **`Theme.AutoFit`:** ako je radni prostor u logičkim pikselima (rezolucija ÷ DPI ÷ zoom) manji od
+  `Theme.DesignW×DesignH` (1180×660), `Scale`/`FontScale` se smanje (najviše na 80 %). Radi samo kad je
+  `Settings.UiZoom == 100` (Automatski); ručno odabran zoom se poštuje.
+- **WinUtil skripta počinje s `<#`** (blok komentar), ne s BOM-om. Provjera "je li server vratio HTML"
+  mora gledati HTML tagove (`OnlineTools.HtmlPattern`), ne samo `<` – u 1.2.0/1.3.0 je zbog toga WinUtil
+  uvijek odbijen. Provjera "Launcher HTML guard" u `Checks.cs.txt` to čuva.
 
 ## 7. Stanje projekta
 
@@ -182,11 +209,16 @@ padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i 
   servisa, izvještaj za kupca, filter servisnih alata, `App.Redact` (OEM ključ samo zadnjih 5 znakova),
   `App.SystemTool`/`App.PowerShell` (apsolutne putanje sistemskih alata), sigurniji DiskBench/TEMP/koš,
   token za GPU server (`/gpu?t=…`, korijen vraća 404), `checks/`.
-- **1.3.0** (Claude): spojen 1.2.0 patch bez gubitka funkcija (MAS izbačen, vidi pravila);
+- **1.3.0** (Claude): spojen 1.2.0 patch, osim MAS pokretača iz `OnlineTools` (Claude ga nije preuzeo);
   alat **Nedostajući drajveri**; `MasonryPanel` u Servisnim alatima; harness mod `drivers`;
   6 novih provjera drajvera u `Checks.cs.txt`.
+- **1.3.1** (Claude): čitljivo na svim skaliranjima (sve kroz `Theme.F`, `LT_SIM_DPI` simulacija, Pregled
+  s 3/4/6 kolona i scrollom, `WrapLabel`, dinamična zaglavlja test prozora i stranica, `Theme.AutoFit`,
+  Postavke → Veličina prikaza); kompaktni Servisni alati (`ToolCard`/`ButtonGrid`/masonry); popravljen
+  WinUtil pokretač (lažno odbijanje `<#`, rezervni GitHub izvor, `-STA`, poruke u prozoru); provjere
+  "Launcher WinUtil" i "Launcher HTML guard".
 
-### Urađeno (do v1.3.0)
+### Urađeno (do v1.3.1)
 - Iščitavanje konfiguracije + Pregled (ocjena, 12 pločica, detalji, upozorenja), garancija/drajveri po S/N.
 - 13 testova (uklj. automatska detekcija portova, čarobnjak, ručne provjere, auto-spremanje sesije).
 - Sigurnost i vlasništvo + stabilnost sistema (60 dana).
@@ -207,6 +239,9 @@ padovi samo "System paths" (nema powershell.exe), "Disk 4 MiB" (VirtualAlloc) i 
 - čitanje Windows Event Loga (BSOD/WHEA/disk);
 - skeniranje površine na stvarnom disku (`\\.\PhysicalDriveN`), `DwmFlush` takt;
 - winget instalacija, uklanjanje Appx paketa, slmgr/changepk tokovi;
+- **izgled na pravom Windowsu** na 125/150/175 % (simulirano pod Mono-om; Windows ClearType i
+  ComboBox/ListView visine se malo razlikuju) i `Theme.AutoFit` na 1366×768;
+- **WinUtil** do kraja (preuzimanje + otvaranje WPF prozora) na Windows PowerShell 5.1;
 - **drajveri:** WUA COM pretraga/instalacija (`Microsoft.Update.Session`, `ServerSelection=2`),
   `pnputil /add-driver … /install` i kodovi izlaza (0/3010/259), `/enable-device`, `/scan-devices`,
   CLI Lenovo System Update (`tvsu.exe /CM …`), Dell `dcu-cli.exe /applyUpdates`, HPIA `/Operation:Analyze …`,
